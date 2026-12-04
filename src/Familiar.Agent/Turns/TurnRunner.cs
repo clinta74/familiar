@@ -95,6 +95,24 @@ public sealed partial class TurnRunner(ILlmClient llm)
         (Emotion Emotion, double Intensity)? first = null;
         var interrupted = false;
         var sounded = false;
+        RepeatFilter? repeats = null;
+
+        async ValueTask Say(string text)
+        {
+            // A sentence kept after dropped ones keeps no extra space before it.
+            if (spoken.Length == 0 || char.IsWhiteSpace(spoken[^1]))
+            {
+                text = text.TrimStart();
+            }
+
+            if (text.Length == 0)
+            {
+                return;
+            }
+
+            spoken.Append(text);
+            await emit(new SpeechDelta(text));
+        }
 
         async ValueTask Handle(IReadOnlyList<ExpressionToken> tokens)
         {
@@ -102,6 +120,13 @@ public sealed partial class TurnRunner(ILlmClient llm)
             {
                 switch (token)
                 {
+                    case TextToken text when repeats is not null:
+                        foreach (var sentence in repeats.Feed(text.Text))
+                        {
+                            await Say(sentence);
+                        }
+
+                        break;
                     case TextToken text:
                         spoken.Append(text.Text);
                         await emit(new SpeechDelta(text.Text));
@@ -129,6 +154,20 @@ public sealed partial class TurnRunner(ILlmClient llm)
             }
         }
 
+        // The round's last sentence, held back until now. Then text passes unchecked again: a separator, FinalWords.
+        async ValueTask EndRound()
+        {
+            if (repeats is null)
+            {
+                return;
+            }
+
+            await Handle(parser.Flush());
+            var last = repeats.Flush();
+            repeats = null;
+            await Say(last);
+        }
+
         var messages = prompt.ToList();
         var toolsRan = false;
         var nudged = false;
@@ -148,6 +187,9 @@ public sealed partial class TurnRunner(ILlmClient llm)
                 // The last round gets no tools: the model has to say something.
                 var offered = round < MaxToolRounds ? definitions : null;
 
+                // After words already said, a sentence said again is dropped: after a tool, it often repeats itself.
+                repeats = spoken.Length > 0 ? new RepeatFilter(spoken.ToString()) : null;
+
                 await foreach (var chunk in llm.StreamAsync(messages, offered, ct))
                 {
                     switch (chunk)
@@ -166,6 +208,8 @@ public sealed partial class TurnRunner(ILlmClient llm)
                             break;
                     }
                 }
+
+                await EndRound();
 
                 // Said it did something, called nothing: once, it's told so and goes again.
                 if (calls.Count == 0 && offered is not null && !toolsRan && !nudged && ClaimsToAct(raw.ToString()))
@@ -216,6 +260,8 @@ public sealed partial class TurnRunner(ILlmClient llm)
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
+            // A sentence still held back wasn't heard, so it isn't part of the reply.
+            repeats = null;
             interrupted = true;
         }
 

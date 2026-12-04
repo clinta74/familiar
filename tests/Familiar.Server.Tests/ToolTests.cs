@@ -516,6 +516,74 @@ public sealed class TurnRunnerToolTests
         Assert.Equal("c1", Assert.Single(assistant.ToolCalls!).Id);
     }
 
+    [Fact]
+    public async Task What_it_says_again_after_a_tool_is_said_once()
+    {
+        const string Said = "[joy:0.5] I'd be happy to help with that, Clint! I've set a reminder for you every Thursday night at 6:30 PM to take the trash out to the curb.";
+        var llm = new FakeLlm();
+        llm.Rounds.Enqueue([new TextChunk(Said), new ToolCallsChunk([new ToolCall("c1", "list_scheduled", [])])]);
+        // Again, in small pieces the way it streams, with a line break and one new sentence at the end.
+        llm.ThenSay([.. Chunks("[joy:0.5] I'd be happy to help with that, Clint! I've set a reminder for you every Thursday night at 6:30 PM to take the trash out to the curb.\n\nAnything else?")]);
+
+        var deltas = new StringBuilder();
+        var result = await new TurnRunner(llm).RunAsync([], e =>
+        {
+            if (e is SpeechDelta delta)
+            {
+                deltas.Append(delta.Text);
+            }
+
+            return ValueTask.CompletedTask;
+        }, default, new CountingExecutor(), new ToolContext(Guid.NewGuid(), Guid.NewGuid(), TimeZoneInfo.Utc, DateTimeOffset.UtcNow));
+
+        const string Once = "I'd be happy to help with that, Clint! I've set a reminder for you every Thursday night at 6:30 PM to take the trash out to the curb.";
+        Assert.Equal(Once + " Anything else?", result.Text);
+        Assert.Equal(result.Text, deltas.ToString().Trim());
+    }
+
+    [Fact]
+    public async Task A_repeat_goes_whatever_its_punctuation()
+    {
+        var llm = new FakeLlm();
+        llm.Rounds.Enqueue([new TextChunk("[joy:0.5] Done. I've added milk to your shopping list."), new ToolCallsChunk([new ToolCall("c1", "list_scheduled", [])])]);
+        llm.ThenSay("Done! I've added milk to your shopping list! It's on there with the eggs.");
+
+        var result = await new TurnRunner(llm).RunAsync([], _ => ValueTask.CompletedTask, default,
+            new CountingExecutor(), new ToolContext(Guid.NewGuid(), Guid.NewGuid(), TimeZoneInfo.Utc, DateTimeOffset.UtcNow));
+
+        Assert.Equal("Done. I've added milk to your shopping list. It's on there with the eggs.", result.Text);
+    }
+
+    [Fact]
+    public async Task A_claim_made_before_the_tool_is_not_said_again_after_it()
+    {
+        // Says it set the reminder without calling anything; told so, it calls the tool, then says it all again.
+        const string Claim = "[joy:0.5] I'd be happy to help with that, Clint! I've set a reminder for you every Thursday night at 6:30 PM.";
+        var llm = new FakeLlm();
+        llm.ThenSay(Claim).ThenCall("list_scheduled", "{}").ThenSay(Claim);
+
+        var result = await new TurnRunner(llm).RunAsync([], _ => ValueTask.CompletedTask, default,
+            new CountingExecutor(), new ToolContext(Guid.NewGuid(), Guid.NewGuid(), TimeZoneInfo.Utc, DateTimeOffset.UtcNow));
+
+        Assert.Equal("I'd be happy to help with that, Clint! I've set a reminder for you every Thursday night at 6:30 PM.", result.Text);
+        Assert.Contains(llm.LastPrompt!, m => m.Content == TurnRunner.ClaimedNote);
+    }
+
+    [Fact]
+    public void Sentences_split_where_a_sentence_ends_not_in_a_number()
+    {
+        Assert.Equal(["It's 6.30 now.", " Really!", " Yes"], RepeatFilter.Sentences("It's 6.30 now. Really! Yes"));
+        Assert.Equal("i've set it for 6 30", RepeatFilter.Normalize("I’ve set it for 6:30!"));
+    }
+
+    private static IEnumerable<string> Chunks(string text)
+    {
+        for (var i = 0; i < text.Length; i += 3)
+        {
+            yield return text.Substring(i, Math.Min(3, text.Length - i));
+        }
+    }
+
     private sealed class CountingExecutor : IToolExecutor
     {
         public int Calls { get; private set; }

@@ -8,6 +8,18 @@ original request and notes follow where they're worth keeping.
 
 ## Web app
 
+### ~~Replies said twice around a tool~~ — done (2026-12-03, asked that day)
+
+"I've set a reminder for you every Thursday at 6:30 PM" appeared, and was spoken, twice in one
+reply. The model claims to have acted before calling the tool, is told nothing happened yet
+(BACKLOG item 30), calls it, then says the whole thing again; any round after words already said
+can do the same. A round after the first now goes through `RepeatFilter`: its text is held a
+sentence at a time, and a sentence already said - same words once case and punctuation are set
+aside, or a part of one at least four words long - is dropped; new sentences pass, in order. The
+first round still streams straight through, so the first words are no slower. Tested with the
+screenshot's reply in three-character pieces, the nudge path, and punctuation that differs
+("Done." then "Done!").
+
 ### ~~Shopping list by voice, and hand-off to a store's app~~ — done (2026-11-21, asked that day)
 
 A shopping list the familiar keeps (its own table, so it needs nothing else connected), with one
