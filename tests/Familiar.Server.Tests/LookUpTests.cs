@@ -616,4 +616,150 @@ public sealed class LookUpTests(PostgresFixture postgres)
             Assert.DoesNotContain(outside.Asked, u => u.Query.Contains("Paris", StringComparison.Ordinal));
         }
     }
+
+    [Fact]
+    public async Task What_a_look_up_found_stays_for_the_questions_after_it()
+    {
+        // BACKLOG item 41: "and tomorrow?" after the weather used to have only the reply's words to go on.
+        var (app, client, _) = await StartAsync(postgres, lookUps: true);
+        await using (app)
+        {
+            app.Llm.ThenCall("get_weather", "{}").ThenSay("[relaxed:0.5] Rainy.");
+            await using var stream = await SseClient.ConnectAsync(client);
+            await stream.ReadUntilAsync(EventTypes.Ready);
+
+            await SayAsync(client, "What's it like out?");
+            await stream.ReadUntilStateAsync(FamiliarState.Idle);
+
+            string? Note() => app.Llm.LastPrompt!.SingleOrDefault(m => m.Role == ChatRole.System && m.Content.StartsWith(ToolNotes.Heading, StringComparison.Ordinal))?.Content;
+            var notes = new List<string?>();
+            foreach (var next in new[] { "How warm is it?", "Thanks.", "Anything else?" })
+            {
+                app.Llm.ThenSay("[relaxed:0.5] Sure.");
+                await SayAsync(client, next);
+                await stream.ReadUntilStateAsync(FamiliarState.Idle);
+                notes.Add(Note());
+            }
+
+            // Kept just before the reply it was for, with what it found and nothing of its links.
+            var prompt = app.Llm.LastPrompt!;
+            var first = notes[0]!;
+            Assert.Contains("get_weather {} → ", first, StringComparison.Ordinal);
+            Assert.Contains("light rain", first, StringComparison.Ordinal);
+            Assert.Contains(ToolNotes.OutsideHeading, first, StringComparison.Ordinal);
+            Assert.DoesNotContain("how_to_link", first, StringComparison.Ordinal);
+
+            // For the next two replies, then gone: a look-up's words don't stay long.
+            Assert.Equal(first, notes[1]);
+            Assert.Null(notes[2]);
+            Assert.Contains(prompt, m => m.Role == ChatRole.Assistant && m.Content.Contains("Rainy.", StringComparison.Ordinal));
+        }
+    }
+
+    [Fact]
+    public async Task While_a_look_up_is_still_in_the_conversation_changing_anything_asks_first()
+    {
+        var (app, client, _) = await StartAsync(postgres, lookUps: true);
+        await using (app)
+        {
+            app.Llm.ThenCall("define", """{"word": "petrichor"}""").ThenSay("[joy:0.4] The smell of rain.");
+            await using var stream = await SseClient.ConnectAsync(client);
+            await stream.ReadUntilAsync(EventTypes.Ready);
+            await SayAsync(client, "What's petrichor?");
+            await stream.ReadUntilStateAsync(FamiliarState.Idle);
+
+            app.Llm.ThenCall("set_timer", """{"minutes": 5}""").ThenSay("[joy:0.4] Done.");
+            await SayAsync(client, "Set a 5 minute timer.");
+            var confirm = (await stream.ReadUntilAsync(EventTypes.ToolConfirm))[^1].Payload<ToolConfirmEvent>();
+            Assert.Equal("set_timer", confirm.Tool);
+            await client.PostAsJsonAsync("/api/conversation/confirm", new ConfirmRequest(confirm.CallId, true));
+            await stream.ReadUntilStateAsync(FamiliarState.Idle);
+            Assert.Single(await (await client.GetAsync("/api/jobs")).ReadAsync<List<JobView>>());
+        }
+    }
+
+    [Fact]
+    public async Task What_its_own_tools_read_stays_and_asks_nothing()
+    {
+        var (app, client, _) = await StartAsync(postgres, lookUps: true);
+        await using (app)
+        {
+            app.Llm.ThenCall("list_scheduled", "{}").ThenSay("[relaxed:0.4] Nothing set.");
+            await using var stream = await SseClient.ConnectAsync(client);
+            await stream.ReadUntilAsync(EventTypes.Ready);
+            await SayAsync(client, "What timers have I got?");
+            await stream.ReadUntilStateAsync(FamiliarState.Idle);
+
+            // No look-up's words in it, so the timer just starts.
+            app.Llm.ThenCall("set_timer", """{"minutes": 5}""").ThenSay("[joy:0.4] Done.");
+            await SayAsync(client, "Set a 5 minute timer.");
+            var events = await stream.ReadUntilStateAsync(FamiliarState.Idle);
+            Assert.DoesNotContain(events, e => e.Type == EventTypes.ToolConfirm);
+
+            var note = Assert.Single(app.Llm.LastPrompt!, m => m.Role == ChatRole.System && m.Content.StartsWith(ToolNotes.Heading, StringComparison.Ordinal)).Content;
+            Assert.Contains("list_scheduled {} → ", note, StringComparison.Ordinal);
+            Assert.DoesNotContain(ToolNotes.OutsideHeading, note, StringComparison.Ordinal);
+        }
+    }
+}
+
+public sealed class ToolNotesTests
+{
+    private static readonly DateTimeOffset At = new(2026, 12, 3, 18, 0, 0, TimeSpan.Zero);
+
+    private static Familiar.Domain.Conversations.Message Reply(int minute) => new()
+    {
+        Role = Familiar.Domain.Conversations.MessageRole.Assistant, Content = "Sure.", CreatedAt = At.AddMinutes(minute),
+    };
+
+    private static Familiar.Domain.Tools.ToolInvocation Ran(Guid reply, string tool, Familiar.Domain.Tools.ToolRisk risk, string result, int minute = 0) => new()
+    {
+        ReplyId = reply, Tool = tool, Risk = risk, Arguments = "{}", Result = result,
+        Outcome = Familiar.Domain.Tools.ToolOutcome.Succeeded, CreatedAt = At.AddMinutes(minute),
+    };
+
+    [Fact]
+    public void A_contacts_details_and_what_failed_are_never_kept()
+    {
+        var reply = Reply(1);
+        var failed = Ran(reply.Id, "list_events", Familiar.Domain.Tools.ToolRisk.Read, """{"ok": false}""");
+        failed.Outcome = Familiar.Domain.Tools.ToolOutcome.Failed;
+        var (notes, outside) = ToolNotes.For([reply], [Ran(reply.Id, "contact_details", Familiar.Domain.Tools.ToolRisk.Read, """{"name": "Jo"}"""), failed]);
+        Assert.Empty(notes);
+        Assert.False(outside);
+    }
+
+    [Fact]
+    public void An_mcp_servers_result_is_outside_text_and_kept_only_briefly()
+    {
+        var replies = Enumerable.Range(1, 3).Select(Reply).ToList();
+        var (notes, outside) = ToolNotes.For(replies,
+        [
+            Ran(replies[0].Id, "calendar_get_event", Familiar.Domain.Tools.ToolRisk.Read, """{"title": "Old"}"""),
+            Ran(replies[0].Id, "list_scheduled", Familiar.Domain.Tools.ToolRisk.Read, """{"ok": true, "jobs": []}"""),
+            Ran(replies[2].Id, "calendar_get_event", Familiar.Domain.Tools.ToolRisk.Read, """{"title": "Concert", "links": [{"link": 1}], "how_to_link": "x"}"""),
+        ]);
+
+        Assert.True(outside);
+        Assert.Equal(ToolNotes.Heading + "\nlist_scheduled {} → {\"jobs\":[]}", notes[replies[0].Id]);
+        Assert.Equal(ToolNotes.Heading + " " + ToolNotes.OutsideHeading + "\ncalendar_get_event {} → {\"title\":\"Concert\"}", notes[replies[2].Id]);
+    }
+
+    [Fact]
+    public void A_long_result_is_cut_and_a_reply_keeps_what_fits()
+    {
+        var reply = Reply(1);
+        var big = $$"""{"text": "{{new string('a', 3000)}}"}""";
+        var (notes, _) = ToolNotes.For([reply],
+        [
+            Ran(reply.Id, "look_up", Familiar.Domain.Tools.ToolRisk.LookUp, big, 0),
+            Ran(reply.Id, "look_up", Familiar.Domain.Tools.ToolRisk.LookUp, big, 1),
+            Ran(reply.Id, "look_up", Familiar.Domain.Tools.ToolRisk.LookUp, big, 2),
+        ]);
+
+        var lines = notes[reply.Id].Split('\n')[1..];
+        Assert.Equal(2, lines.Length);
+        Assert.All(lines, l => Assert.Equal(ToolNotes.MaxPerCall, l.Length));
+        Assert.EndsWith("…", lines[0], StringComparison.Ordinal);
+    }
 }

@@ -66,6 +66,30 @@ public sealed class ConversationStore(IDbContextFactory<FamiliarDbContext> facto
             .ToListAsync(ct);
     }
 
+    /// <summary>
+    /// What the tools found for <paramref name="history"/>'s replies, by reply id (<see cref="ToolNotes"/>),
+    /// and whether a look-up's result is among them.
+    /// </summary>
+    public async Task<(IReadOnlyDictionary<Guid, string> Notes, bool Outside)> ToolNotesAsync(
+        Guid accountId, IReadOnlyList<Message> history, CancellationToken ct)
+    {
+        var replies = history.Where(m => m.Role == MessageRole.Assistant).Select(m => (Guid?)m.Id).ToList();
+        if (replies.Count == 0)
+        {
+            return (new Dictionary<Guid, string>(), false);
+        }
+
+        // From the first of them on: the index on (account, time) narrows it to the conversation's recent runs.
+        var since = history[0].CreatedAt.AddMinutes(-5);
+        await using var db = await factory.CreateDbContextAsync(ct);
+        var runs = await db.ToolInvocations.AsNoTracking()
+            .Where(t => t.AccountId == accountId && t.CreatedAt >= since && replies.Contains(t.ReplyId)
+                && t.Outcome == Domain.Tools.ToolOutcome.Succeeded
+                && (t.Risk == Domain.Tools.ToolRisk.Read || t.Risk == Domain.Tools.ToolRisk.LookUp))
+            .ToListAsync(ct);
+        return ToolNotes.For(history, runs);
+    }
+
     /// <summary>A user message's words as the model was given them (see <see cref="Message.PromptText"/>).</summary>
     public async Task SetPromptTextAsync(Guid messageId, string promptText, CancellationToken ct)
     {

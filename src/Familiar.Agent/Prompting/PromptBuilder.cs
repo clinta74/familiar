@@ -19,7 +19,8 @@ public sealed record PromptContext(
     IReadOnlyList<string>? Memories = null,
     string? Look = null,
     string? Home = null,
-    byte[]? Image = null);
+    byte[]? Image = null,
+    IReadOnlyDictionary<Guid, string>? ToolNotes = null);
 
 /// <summary>
 /// Builds the messages for one turn, always in the same order - most stable first, most variable
@@ -129,6 +130,13 @@ public static class PromptBuilder
             }
 
             previous = message.CreatedAt;
+
+            // What its tools found, before the reply that used it (BACKLOG item 41): for "tell me more".
+            if (message.Role == MessageRole.Assistant && context.ToolNotes?.GetValueOrDefault(message.Id) is { } found)
+            {
+                messages.Add(new ChatMessage(ChatRole.System, found));
+            }
+
             // A picture is sent with its own turn only (BACKLOG item 35): after that, the words say one
             // was there, and the reply to it says what it was. Any other user message goes as it was
             // first given, notes and all (BACKLOG item 37): the same prompt as last turn, so the model

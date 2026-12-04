@@ -412,6 +412,7 @@ public sealed class ConversationTurns(
             var now = clock.GetUtcNow();
             var conversationId = userMessage?.ConversationId ?? (await store.CurrentAsync(accountId, ct)).Id;
             var history = await store.HistoryAsync(conversationId, userMessage?.Id ?? Guid.Empty, llmOptions.HistoryMessages, ct);
+            var (toolNotes, outsideNotes) = await store.ToolNotesAsync(accountId, history, ct);
             var home = Familiars.HomePlaces.HomeOf(profile);
             var situation = await situations.ForAsync(
                 accountId, request.Zone, now, userMessage?.CreatedAt ?? now, ct, profile.LookUps ? profile.HomePlace : null, profile.LookUps ? home : null);
@@ -423,7 +424,7 @@ public sealed class ConversationTurns(
                 new ToolContext(accountId, replyId, request.Zone, now, profile.LookUps, profile.HomePlace, request.From, home, Asked: userMessage.Content), ct);
             var context = new PromptContext(
                 profile, username, history, userMessage?.Content ?? "", now, request.Zone, situation.Notes, situation.Memories,
-                Familiars.AppearanceView.Parse(profile.Appearance).Look(), profile.HomePlace, image);
+                Familiars.AppearanceView.Parse(profile.Appearance).Look(), profile.HomePlace, image, toolNotes);
             IReadOnlyList<ChatMessage> Build(IReadOnlyList<Message> kept) => userMessage is null
                 ? PromptBuilder.BuildUnprompted(context with { History = kept }, cue ?? PromptBuilder.GreetingCue)
                 : PromptBuilder.Build(context with { History = kept });
@@ -517,8 +518,9 @@ public sealed class ConversationTurns(
             var runner = scope.ServiceProvider.GetRequiredService<TurnRunner>();
             var toolContext = new ToolContext(accountId, replyId, request.Zone, clock.GetUtcNow(), profile.LookUps, profile.HomePlace, request.From, home,
                 UserLinks(history, userMessage), userMessage?.Content);
-            // Words in a picture are someone else's, like a look-up's: changes after it ask first.
-            toolContext.Turn.OutsideText = image is not null;
+            // Words in a picture are someone else's, like a look-up's: changes after it ask first. So are
+            // a recent look-up's, still in the prompt for follow-up questions (BACKLOG item 41).
+            toolContext.Turn.OutsideText = image is not null || outsideNotes;
 
             // A text read back waits for this: a plain yes, in their own words, sends it (BACKLOG item 39).
             if (userMessage is not null)

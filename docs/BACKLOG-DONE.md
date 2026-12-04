@@ -8,6 +8,23 @@ original request and notes follow where they're worth keeping.
 
 ## Web app
 
+### 41. ~~What its tools found stays in the conversation~~ — done (2026-12-03, asked that day)
+
+"What's on Saturday?", then "when do the doors open?" - and it had lost the event. Only a reply's
+words were kept in the conversation, never what its tools returned, so a follow-up had only the
+spoken sentence to go on: it looked again, once with the wrong date. Now each reply in the history
+is preceded, in the prompt, by a short note of what its tools read (`ToolNotes`): the tool, what it
+was asked, and its result without that turn's link numbers - up to 800 characters a call and 1,600
+a reply. They come from the audit trail, so nothing new is stored, and a reply's note is the same
+every time it's replayed, so the model server's cache holds (item 37). Only reads that worked;
+never a contact's number or address (item 25). The familiar's own reading tools (calendar, timers,
+the house, the shopping list…) are kept while the reply is in the history; anything from outside -
+a look-up, a page, an MCP server - for the next two replies only, and while it's there the turn
+counts as having outside text in it, so anything that changes something asks first. Verified
+against gemma: without the notes every follow-up called the tool again; with them, "where is
+it?", "when do the doors open?", "what about parking?", "how long is it?" and "who owns it?" were
+all answered from what had been found.
+
 ### ~~Replies said twice around a tool~~ — done (2026-12-03, asked that day)
 
 "I've set a reminder for you every Thursday at 6:30 PM" appeared, and was spoken, twice in one
