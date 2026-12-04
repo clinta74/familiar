@@ -231,7 +231,8 @@ public sealed class PhoneToolsTests(PostgresFixture postgres)
 
         await using var phoneStream = await SseClient.ConnectAsync(phone, capabilities: "contacts.read");
         await phoneStream.ReadUntilAsync(EventTypes.Ready);
-        await phone.PostAsJsonAsync("/api/conversation/messages", new SendMessageRequest("hello again", "UTC"));
+        // Asked about a contact: with every tool over their share of the window, a turn gets the ones it needs (BACKLOG item 42).
+        await phone.PostAsJsonAsync("/api/conversation/messages", new SendMessageRequest("what's Jo's number?", "UTC"));
         await phoneStream.ReadUntilStateAsync(FamiliarState.Idle);
         Assert.Contains("contact_details", Offered(app));
     }

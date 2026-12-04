@@ -47,6 +47,68 @@ public sealed class PromptBudgetTests
         Assert.Equal(6, PromptBudget.Fit(history, Build, tools: [tool], budget: 1000, step: 6).Dropped);
     }
 
+    private static IReadOnlyList<ChatMessage> Lean(IReadOnlyList<string> history, int lean) =>
+        [new(ChatRole.System, "You are a familiar." + new string('m', Math.Max(0, 900 - (lean * 300)))), .. history.Select(h => new ChatMessage(ChatRole.User, h)), new(ChatRole.User, "now")];
+
+    private static readonly int[] Stages = [int.MaxValue, 6, 6, 2, 2];
+
+    [Fact]
+    public void The_last_exchange_stays_and_the_prompt_goes_lean_instead()
+    {
+        // Ten messages of 300 characters and a system prompt that gets 300 shorter a stage: the history
+        // goes down to six, then to the last two, the stages are used up, and it says it doesn't fit.
+        var history = Enumerable.Range(0, 10).Select(i => $"{i:D2}" + new string('x', 298)).ToList();
+        var fitted = PromptBudget.Fit(history, Lean, tools: null, budget: 200, step: 6, Stages);
+
+        Assert.Equal(history.TakeLast(2), fitted.History);
+        Assert.Equal((8, 4, false), (fitted.Dropped, fitted.Lean, fitted.Fits));
+    }
+
+    [Fact]
+    public void The_last_three_exchanges_outlast_the_leaner_stages()
+    {
+        // Stage 2 (system 300 shorter again) with six messages fits: no need to go down to two.
+        var history = Enumerable.Range(0, 10).Select(i => $"{i:D2}" + new string('x', 298)).ToList();
+        var fitted = PromptBudget.Fit(history, Lean, tools: null, budget: 750, step: 6, Stages);
+
+        Assert.Equal(history.TakeLast(6), fitted.History);
+        Assert.Equal((2, true), (fitted.Lean, fitted.Fits));
+    }
+
+    [Fact]
+    public void Going_lean_once_comes_before_any_history_goes()
+    {
+        var history = Enumerable.Range(0, 4).Select(i => new string('x', 100)).ToList();
+        // Full: ~1,380 characters, 461 tokens; one level leaner, ~1,080: 361.
+        var fitted = PromptBudget.Fit(history, Lean, tools: null, budget: 450, step: 6, Stages);
+
+        Assert.Equal((0, 1, true), (fitted.Dropped, fitted.Lean, fitted.Fits));
+        Assert.Equal(PromptBudget.Estimate(fitted.Prompt, null), PromptBudget.Estimate(Lean(history, 1), null));
+    }
+
+    [Fact]
+    public void The_estimate_learns_how_many_characters_a_token_really_is()
+    {
+        var calibration = new PromptCalibration();
+        Assert.Equal(PromptBudget.CharsPerToken, calibration.CharsPerToken);
+
+        // Too short to say, and a picture's tokens aren't the text's.
+        calibration.Observe(500, 0, 100);
+        Assert.Equal(PromptBudget.CharsPerToken, calibration.CharsPerToken);
+        calibration.Observe(15000, 1, 4300);
+        Assert.Equal(3.6, calibration.CharsPerToken);
+
+        // One odd prompt moves it only a little; nonsense is held within bounds.
+        calibration.Observe(15000, 0, 15000);
+        Assert.InRange(calibration.CharsPerToken, 2.5, 3.4);
+        for (var i = 0; i < 30; i++)
+        {
+            calibration.Observe(100000, 0, 1000);
+        }
+
+        Assert.Equal(PromptCalibration.Highest, calibration.CharsPerToken);
+    }
+
     [Fact]
     public void Parameters_named_like_schema_words_are_kept()
     {
@@ -103,11 +165,11 @@ public sealed class PromptBudgetTests
 public sealed class PromptWindowTests(PostgresFixture postgres)
 {
     [Fact]
-    public async Task In_a_small_window_the_history_gives_way_and_the_message_still_gets_its_reply()
+    public async Task In_a_small_window_the_history_gives_way_but_never_the_last_exchange()
     {
         await using var app = new FamiliarAppFactory(await postgres.CreateDatabaseAsync(),
             settings: new Dictionary<string, string> { ["Llm:ContextTokens"] = "1200", ["Llm:ReplyTokens"] = "100" });
-        app.Llm.ThenSay("[relaxed:0.5] Noted.").ThenSay("[relaxed:0.5] Hello again.");
+        app.Llm.ThenSay("[relaxed:0.5] Noted.").ThenSay("[relaxed:0.5] Maples, then.").ThenSay("[relaxed:0.5] More on maples.");
         var client = app.CreateClient();
         (await client.RegisterAsync("windowed")).EnsureSuccessStatusCode();
 
@@ -115,10 +177,16 @@ public sealed class PromptWindowTests(PostgresFixture postgres)
         await stream.ReadUntilAsync(EventTypes.Ready);
         await client.PostAsJsonAsync("/api/conversation/messages", new SendMessageRequest("the first thing I said " + new string('z', 400), "UTC"));
         await stream.ReadUntilStateAsync(FamiliarState.Idle);
-        await client.PostAsJsonAsync("/api/conversation/messages", new SendMessageRequest("and the second", "UTC"));
+        await client.PostAsJsonAsync("/api/conversation/messages", new SendMessageRequest("facts about maples " + new string('m', 400), "UTC"));
+        await stream.ReadUntilStateAsync(FamiliarState.Idle);
+        await client.PostAsJsonAsync("/api/conversation/messages", new SendMessageRequest("is there more?", "UTC"));
         await stream.ReadUntilStateAsync(FamiliarState.Idle);
 
-        Assert.DoesNotContain(app.Llm.LastPrompt!, m => m.Content.Contains("the first thing I said", StringComparison.Ordinal));
-        Assert.Contains("and the second", app.Llm.LastPrompt![^1].Content, StringComparison.Ordinal);
+        // Far too small for all of it: the first exchange goes, the last stays (BACKLOG item 42).
+        var prompt = app.Llm.LastPrompt!;
+        Assert.DoesNotContain(prompt, m => m.Content.Contains("the first thing I said", StringComparison.Ordinal));
+        Assert.Contains(prompt, m => m.Role == ChatRole.User && m.Content.Contains("facts about maples", StringComparison.Ordinal));
+        Assert.Contains(prompt, m => m.Role == ChatRole.Assistant && m.Content.Contains("Maples, then.", StringComparison.Ordinal));
+        Assert.Contains("is there more?", prompt[^1].Content, StringComparison.Ordinal);
     }
 }

@@ -163,8 +163,17 @@ internal static partial class ServerLog
     [LoggerMessage(116, LogLevel.Information, "Tool {Tool} wasn't called, its arguments not complete: {Arguments}")]
     public static partial void ToolCallIncomplete(this ILogger logger, string tool, string arguments);
 
-    [LoggerMessage(115, LogLevel.Information, "Left the oldest {Dropped} of {History} messages out of the prompt to fit the model's window (about {Tokens} tokens with its tools)")]
-    public static partial void HistoryTrimmed(this ILogger logger, int dropped, int history, int tokens);
+    [LoggerMessage(115, LogLevel.Information, "Left the oldest {Dropped} of {History} messages out of the prompt to fit the model's window (about {Tokens} tokens with its tools, lean level {Lean}, {CharsPerToken} characters a token)")]
+    public static partial void HistoryTrimmed(this ILogger logger, int dropped, int history, int tokens, int lean, double charsPerToken);
+
+    [LoggerMessage(118, LogLevel.Warning, "The prompt doesn't fit the model's window even with only the last exchange and lean level {Lean}: about {Tokens} tokens of {Budget}")]
+    public static partial void PromptOverBudget(this ILogger logger, int lean, int tokens, int budget);
+
+    [LoggerMessage(119, LogLevel.Information, "Tools offered: {Groups} (of {Count} groups), {Used} of {Budget} characters; fit: {Scores}")]
+    public static partial void ToolGroupsOffered(this ILogger logger, string groups, int count, int used, int budget, string scores);
+
+    [LoggerMessage(120, LogLevel.Warning, "Couldn't rank the tool groups by meaning, only by words: {Reason}")]
+    public static partial void ToolGroupsUnranked(this ILogger logger, string reason);
 
     [LoggerMessage(114, LogLevel.Warning, "Couldn't rank MCP tools by what was asked, so a share of each server's is offered: {Reason}")]
     public static partial void McpToolsUnranked(this ILogger logger, string reason);

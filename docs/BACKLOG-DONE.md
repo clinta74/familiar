@@ -8,6 +8,38 @@ original request and notes follow where they're worth keeping.
 
 ## Web app
 
+### 42. ~~The conversation keeps its room in the prompt~~ — done (2026-12-03, asked that day)
+
+"Facts about the maple tree I just planted", a good answer, then "is there more you can tell me?" -
+"I'm not sure what you'd like me to tell you more about." On a fresh account it followed on fine;
+on a real one the prompt was full before the conversation was in it: the tools alone (about 15,700
+characters built in, the phone's included, then Home Assistant and up to 6,000 of MCP) and sixty
+memories came to more than the window, and the history gave way first - all of it. Three changes:
+
+- **The last exchange always stays.** A prompt that won't fit gives way in stages
+  (`ConversationTurns.Stages`): the older replies' tool notes (item 41), then the older half of the
+  memories, then the history down to the last three exchanges, then most of the memories, then the
+  history down to the last exchange - never further. The conversation going on matters more than
+  the oldest memories.
+- **Fewer tools when they don't all fit.** They may take half the prompt's share of the window
+  (`Llm:ToolShare`); when they'd take more, a turn gets a small core (timers, reminders, memories,
+  the shopping list, the house) and the groups that fit what was asked - the phone's, look-ups,
+  working things out, the calendar, the MCP servers' - by meaning (embeddings, as MCP tools are
+  chosen) and giveaway words ("text", "weather", "%"), last turn's counting a little more so small
+  talk doesn't reshuffle them. A best group too big for the room gives its best tools. By meaning
+  alone the right group was first for 20 of 24 test requests and second for the rest; the words
+  settle those. `ToolChoice`; the log says what was offered and why ("Tools offered: …").
+- **An honest estimate.** It counted three characters a token, on purpose on the long side; the
+  model reports how many it really read, so the estimate learns from that (`PromptCalibration`):
+  about 3.7 for gemma, a quarter more room. The log says what it's using ("Left the oldest …").
+
+Verified with the real model on a heavy account (55 memories, a window cut to 6,000 to stand in for
+the phone's, Home Assistant's and MCP's tools): maple facts looked up, "is there more?" and "how
+tall do they get?" answered about maples, sums and conversions on the way, and "what was the tree
+we talked about earlier?" six turns on - "the maple tree you just planted". Before, every turn
+went down to the last exchange or nothing, and the same question got "I don't have any record of a
+tree". A different set of tools costs the model reading the prompt again: about half a second here.
+
 ### 41. ~~What its tools found stays in the conversation~~ — done (2026-12-03, asked that day)
 
 "What's on Saturday?", then "when do the doors open?" - and it had lost the event. Only a reply's

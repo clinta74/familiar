@@ -281,6 +281,8 @@ public static class ToolRegistration
     public static IServiceCollection AddFamiliarTools(this IServiceCollection services)
     {
         services.AddSingleton<ToolConfirmations>();
+        services.AddSingleton<ToolChoice>();
+        services.AddSingleton<Agent.Prompting.PromptCalibration>();
         services.AddSingleton<ITool, Scheduling.SetTimerTool>();
         services.AddSingleton<ITool, Scheduling.CreateReminderTool>();
         services.AddSingleton<ITool, Scheduling.ListScheduledTool>();

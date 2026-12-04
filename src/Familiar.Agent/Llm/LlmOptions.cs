@@ -37,6 +37,13 @@ public sealed class LlmOptions
     /// </summary>
     public int ReplyTokens { get; set; } = 1536;
 
+    /// <summary>
+    /// The most of the prompt's share of the window (<see cref="ContextTokens"/> less <see cref="ReplyTokens"/>)
+    /// the tools' definitions may take (BACKLOG item 42). When they'd take more, a turn is offered the
+    /// core tools and the groups that fit what was asked, so the conversation keeps its room.
+    /// </summary>
+    public double ToolShare { get; set; } = 0.5;
+
     /// <summary>For memories (PLAN.md §6.6). 768 dimensions; changing it means re-embedding every memory.</summary>
     public string EmbeddingModel { get; set; } = "nomic-embed-text";
 

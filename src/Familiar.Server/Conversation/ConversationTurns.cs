@@ -40,8 +40,33 @@ public sealed class ConversationTurns(
     SpeechOptions speechOptions,
     TimeProvider clock,
     IHostApplicationLifetime lifetime,
+    ToolChoice toolChoice,
+    PromptCalibration calibration,
     ILogger<ConversationTurns> logger)
 {
+    /// <summary>
+    /// The messages the prompt always keeps, however full it is (BACKLOG item 42): the last exchange,
+    /// the user's message and the reply, so "is there more?" knows what it's more of.
+    /// </summary>
+    public const int KeepLast = 2;
+
+    /// <summary>The last three exchanges: kept before the newer memories but one.</summary>
+    public const int KeepComfortably = 6;
+
+    /// <summary>The memories kept when the prompt has to be leaner, newest first: then fewer still.</summary>
+    public const int LeanMemories = 30;
+
+    public const int LeanestMemories = 10;
+
+    /// <summary>
+    /// How a prompt that won't fit gives way (BACKLOG item 42), stage by stage, each stage's history
+    /// kept to at least this many messages. With all of it: the older replies' tool notes go, then
+    /// the older half of the memories. Then the history, down to the last three exchanges; then most
+    /// of the memories; then the history down to the last exchange. The conversation going on matters
+    /// more than the oldest memories, which are rarely what it's about; its last turn, more than any.
+    /// </summary>
+    internal static readonly int[] Stages = [int.MaxValue, int.MaxValue, int.MaxValue, KeepComfortably, KeepComfortably, KeepLast];
+
     public async Task<Message> SubmitAsync(Guid accountId, string text, TurnRequest request, CancellationToken ct, Guid? imageId = null)
     {
         var channel = hub.For(accountId);
@@ -419,22 +444,57 @@ public sealed class ConversationTurns(
             // A picture goes to the model with its own message only; later turns are told one was there.
             var image = userMessage?.ImageId is { } imageId ? await store.ImageAsync(accountId, imageId, ct) : null;
 
-            // The tools first (a greeting gets none): the history is fitted around them.
-            var definitions = userMessage is null ? null : await tools.DefinitionsAsync(
-                new ToolContext(accountId, replyId, request.Zone, now, profile.LookUps, profile.HomePlace, request.From, home, Asked: userMessage.Content), ct);
+            // The tools first (a greeting gets none): the history is fitted around them. When they'd take
+            // more than their share of the window, the core and the groups that fit what was asked (BACKLOG item 42).
+            var budget = llmOptions.ContextTokens - llmOptions.ReplyTokens;
+            var charsPerToken = calibration.CharsPerToken;
+            var definitions = userMessage is null ? null : await toolChoice.ChooseAsync(
+                accountId,
+                userMessage.Content,
+                await tools.DefinitionsAsync(
+                    new ToolContext(accountId, replyId, request.Zone, now, profile.LookUps, profile.HomePlace, request.From, home, Asked: userMessage.Content), ct),
+                (int)(budget * llmOptions.ToolShare * charsPerToken),
+                ct);
             var context = new PromptContext(
                 profile, username, history, userMessage?.Content ?? "", now, request.Zone, situation.Notes, situation.Memories,
                 Familiars.AppearanceView.Parse(profile.Appearance).Look(), profile.HomePlace, image, toolNotes);
-            IReadOnlyList<ChatMessage> Build(IReadOnlyList<Message> kept) => userMessage is null
-                ? PromptBuilder.BuildUnprompted(context with { History = kept }, cue ?? PromptBuilder.GreetingCue)
-                : PromptBuilder.Build(context with { History = kept });
-            var (fitted, prompt, dropped) = PromptBudget.Fit(
-                history, Build, definitions, llmOptions.ContextTokens - llmOptions.ReplyTokens, ConversationStore.HistoryStep);
-            if (dropped > 0)
+
+            // Leaner by stages when it won't fit (Stages): the older replies' tool notes, fewer memories, newest kept.
+            IReadOnlyList<ChatMessage> Build(IReadOnlyList<Message> kept, int lean)
             {
-                logger.HistoryTrimmed(dropped, history.Count, PromptBudget.Estimate(prompt, definitions));
-                history = fitted;
+                var latest = kept.LastOrDefault(m => m.Role == MessageRole.Assistant)?.Id;
+                var leaner = context with
+                {
+                    History = kept,
+                    ToolNotes = lean >= 1 && toolNotes.Count > 0
+                        ? toolNotes.Where(n => n.Key == latest).ToDictionary(n => n.Key, n => n.Value)
+                        : toolNotes,
+                    Memories = lean switch
+                    {
+                        >= 4 => situation.Memories?.TakeLast(LeanestMemories).ToList(),
+                        >= 2 => situation.Memories?.TakeLast(LeanMemories).ToList(),
+                        _ => situation.Memories,
+                    },
+                };
+                return userMessage is null
+                    ? PromptBuilder.BuildUnprompted(leaner, cue ?? PromptBuilder.GreetingCue)
+                    : PromptBuilder.Build(leaner);
             }
+
+            var fitted = PromptBudget.Fit(history, Build, definitions, budget, ConversationStore.HistoryStep, Stages, charsPerToken);
+            var prompt = fitted.Prompt;
+            if (fitted.Dropped > 0 || fitted.Lean > 0)
+            {
+                logger.HistoryTrimmed(fitted.Dropped, history.Count, PromptBudget.Estimate(prompt, definitions, charsPerToken), fitted.Lean, charsPerToken);
+                history = fitted.History;
+            }
+
+            if (!fitted.Fits)
+            {
+                logger.PromptOverBudget(fitted.Lean, PromptBudget.Estimate(prompt, definitions, charsPerToken), budget);
+            }
+
+            var promptCharacters = PromptBudget.Characters(prompt, definitions);
 
             // Kept as the model got it, so later turns replay it the same and the server's cache holds
             // to the end of this reply (BACKLOG item 37). Not a picture's: later turns say one was there.
@@ -501,6 +561,12 @@ public sealed class ConversationTurns(
 
                     case RoundUsage usage:
                         logger.ModelRound(usage.Round, usage.Tools, usage.PromptTokens, (long)usage.PromptMs, (long)usage.FirstTextMs, usage.OutputTokens, (long)usage.OutputMs);
+                        // The first round's prompt is the one estimated: how many tokens it really was teaches the estimate (BACKLOG item 42).
+                        if (usage.Round == 0)
+                        {
+                            calibration.Observe(promptCharacters, image is null ? 0 : 1, usage.PromptTokens);
+                        }
+
                         break;
 
                     case ToolStarted tool:
