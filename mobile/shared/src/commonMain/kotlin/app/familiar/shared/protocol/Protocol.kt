@@ -59,6 +59,12 @@ sealed interface ServerEvent {
     data class Error(val message: String) : ServerEvent
     data class ToolStarted(val event: ToolStartedEvent) : ServerEvent
     data class ToolFinished(val event: ToolFinishedEvent) : ServerEvent
+
+    /** The familiar wants to do something and is asking first: Allow or Don't. */
+    data class ToolConfirm(val event: ToolConfirmEvent) : ServerEvent
+
+    /** A question asked first was answered (here, elsewhere, or by running out of time). */
+    data class ToolConfirmed(val event: ToolConfirmedEvent) : ServerEvent
     data class Notify(val event: NotifyEvent) : ServerEvent
     data class ToolInvoke(val event: ToolInvokeEvent) : ServerEvent
     data class Audio(val clip: AudioEvent) : ServerEvent
@@ -91,6 +97,8 @@ sealed interface ServerEvent {
                 EventTypes.ERROR -> Error(FamiliarJson.decodeFromString<ErrorEvent>(json).message)
                 EventTypes.TOOL_STARTED -> ToolStarted(FamiliarJson.decodeFromString(json))
                 EventTypes.TOOL_FINISHED -> ToolFinished(FamiliarJson.decodeFromString(json))
+                EventTypes.TOOL_CONFIRM -> ToolConfirm(FamiliarJson.decodeFromString(json))
+                EventTypes.TOOL_CONFIRMED -> ToolConfirmed(FamiliarJson.decodeFromString(json))
                 EventTypes.NOTIFY -> Notify(FamiliarJson.decodeFromString(json))
                 EventTypes.TOOL_INVOKE -> ToolInvoke(FamiliarJson.decodeFromString(json))
                 EventTypes.AUDIO -> Audio(FamiliarJson.decodeFromString(json))

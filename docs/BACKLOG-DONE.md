@@ -8,6 +8,29 @@ original request and notes follow where they're worth keeping.
 
 ## Web app
 
+### 44. ~~The phone never showed "asked first", so timers and reminders failed~~ — done (2026-12-10, reported that day)
+
+Timers, reminders and alarms set from the phone "failed". The NAS log showed `Tool
+create_reminder: Declined in 60001 ms`. The server asks before changing anything when outside
+text is in the conversation: a recent look-up's results (item 41), a picture or what was read from
+it (item 43). Letting someone in through the door, and MCP actions, always ask. The web app shows
+that question as an Allow / Don't card, but the phone app never handled `tool.confirm`. So on the
+phone, nothing appeared, and after a minute the action counted as declined.
+
+- **The app shows the question:** a card above the message box with the action in words, and Allow
+  and Don't buttons. It goes away when answered on any device, or when the minute is up.
+- **A plain "yes" or "no" answers it**, said hands-free or typed (`ToolConfirmations.Said`): the turn
+  waiting on it carries on instead of being interrupted. Anything more than a plain yes or no is a
+  new message as before. The answer isn't kept in the conversation.
+- **While a reply is in progress, Send shows when something's typed**, and Stop only when the box
+  is empty: a typed "yes" couldn't be sent before.
+- **The question is in words:** timers, reminders, alarms, cancelling, calendar events, remembering
+  and forgetting described what they'd do ("Set a timer for 3 minutes?") instead of showing a tool
+  name ("set_timer?").
+
+Tried on the emulator against dev with the real model: a photo and "set a timer for 3 minutes"
+brought up the card; a typed "yes" set the timer and the reply finished.
+
 ### 43. ~~What was in a picture stays for the follow-up questions~~ — done (2026-12-09, asked that day)
 
 The model saw a picture only on the turn it was sent. After that, the conversation only said one had

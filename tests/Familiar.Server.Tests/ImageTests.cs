@@ -67,6 +67,19 @@ public sealed class ImageUnitTests
         Assert.Equal([recent], PictureReader.Recent(history));
     }
 
+    [Theory]
+    [InlineData("yes", true)]
+    [InlineData("Yeah, go ahead.", true)]
+    [InlineData("ok", true)]
+    [InlineData("no", false)]
+    [InlineData("No thanks!", false)]
+    [InlineData("cancel it", false)]
+    [InlineData("yes but make it ten minutes", null)]
+    [InlineData("no, set it for ten", null)]
+    [InlineData("what's the weather", null)]
+    public void Only_a_plain_yes_or_no_is_an_answer(string said, bool? answer) =>
+        Assert.Equal(answer, ToolConfirmations.Said(said));
+
     [Fact]
     public void Only_a_whole_jpeg_is_kept()
     {
@@ -144,6 +157,35 @@ public sealed class ImageTests(PostgresFixture postgres)
         Assert.Equal("set_timer", confirm.Tool);
     }
 
+    [Theory]
+    [InlineData("yes please", true)]
+    [InlineData("No.", false)]
+    public async Task A_plain_yes_or_no_answers_the_question_asked_first(string said, bool approved)
+    {
+        // BACKLOG item 44: hands-free, there's no button to press.
+        await using var app = new FamiliarAppFactory(await postgres.CreateDatabaseAsync());
+        app.Llm.ThenCall("set_timer", """{"minutes": 5, "label": "note"}""").ThenSay("[relaxed:0.4] Okay.");
+        var client = app.CreateClient();
+        (await client.RegisterAsync("sayso")).EnsureSuccessStatusCode();
+        var image = await (await UploadAsync(client, TestPictures.Plain)).ReadAsync<ImageView>();
+
+        await using var stream = await SseClient.ConnectAsync(client);
+        await stream.ReadUntilAsync(EventTypes.Ready);
+        await client.PostAsJsonAsync("/api/conversation/messages", new SendMessageRequest("set a timer for what this says", "UTC", ImageId: image.Id));
+        var confirm = (await stream.ReadUntilAsync(EventTypes.ToolConfirm))[^1].Payload<ToolConfirmEvent>();
+
+        (await client.PostAsJsonAsync("/api/conversation/messages", new SendMessageRequest(said, "UTC"))).EnsureSuccessStatusCode();
+        var answered = (await stream.ReadUntilAsync(EventTypes.ToolConfirmed))[^1].Payload<ToolConfirmedEvent>();
+        Assert.Equal((confirm.CallId, approved), (answered.CallId, answered.Approved));
+        var finished = (await stream.ReadUntilAsync(EventTypes.ToolFinished))[^1].Payload<ToolFinishedEvent>();
+        Assert.Equal(approved, finished.Ok);
+        await stream.ReadUntilStateAsync(FamiliarState.Idle);
+
+        // The turn went on to its reply; the answer isn't a message of its own.
+        var history = await (await client.GetAsync("/api/conversation/messages")).ReadAsync<List<MessageView>>();
+        Assert.Equal(["set a timer for what this says", "Okay."], history.Select(m => m.Text));
+    }
+
     [Fact]
     public async Task What_was_read_from_a_picture_stays_for_the_follow_up_questions()
     {
@@ -199,5 +241,22 @@ public sealed class ImageTests(PostgresFixture postgres)
         Assert.Equal(HttpStatusCode.BadRequest, (await UploadAsync(client, TestPictures.Plain[..200])).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest,
             (await client.PostAsJsonAsync("/api/conversation/messages", new SendMessageRequest("", "UTC", ImageId: Guid.NewGuid()))).StatusCode);
+    }
+}
+
+/// <summary>BACKLOG item 44: what the question asked first says, in words, not a tool's name.</summary>
+public sealed class AskedFirstWordsTests
+{
+    private static System.Text.Json.Nodes.JsonObject Args(string json) => System.Text.Json.Nodes.JsonNode.Parse(json)!.AsObject();
+
+    [Fact]
+    public void Changes_are_described_as_they_would_be_said()
+    {
+        Assert.Equal("Set a timer for 5 minutes (pasta)", new Familiar.Server.Scheduling.SetTimerTool(null!).Describe(Args("""{"minutes": 5, "label": "pasta"}""")));
+        Assert.Equal("Set a reminder \"call mom\" for 18:00", new Familiar.Server.Scheduling.CreateReminderTool(null!).Describe(Args("""{"text": "call mom", "time": "18:00"}""")));
+        Assert.Equal("Set an alarm \"Wake up\" for tomorrow 07:00", new Familiar.Server.Scheduling.CreateReminderTool(null!).Describe(Args("""{"text": "Wake up", "time": "tomorrow 07:00", "alarm": true}""")));
+        Assert.Equal("Cancel the timer \"pasta\"", new Familiar.Server.Scheduling.CancelScheduledTool(null!).Describe(Args("""{"kind": "timer", "label": "pasta"}""")));
+        Assert.Equal("Add \"Dentist\" to your calendar, Tuesday at 15:00", new Familiar.Server.Calendars.CreateEventTool(null!, null!).Describe(Args("""{"title": "Dentist", "day": "Tuesday", "time": "15:00"}""")));
+        Assert.Equal("Forget what you know about my sister", new Familiar.Server.Memories.ForgetTool(null!).Describe(Args("""{"about": "my sister"}""")));
     }
 }

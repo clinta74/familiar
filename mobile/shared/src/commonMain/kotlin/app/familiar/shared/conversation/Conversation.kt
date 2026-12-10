@@ -3,6 +3,7 @@ package app.familiar.shared.conversation
 import app.familiar.shared.protocol.LinkView
 import app.familiar.shared.protocol.MessageView
 import app.familiar.shared.protocol.ServerEvent
+import app.familiar.shared.protocol.ToolConfirmEvent
 
 /** A tool the familiar used during a reply, shown as a chip on it. */
 data class ToolChip(val callId: String, val tool: String, val running: Boolean, val ok: Boolean? = null, val summary: String? = null)
@@ -33,6 +34,11 @@ data class ConversationState(
     val state: String = "idle",
     val messages: List<ChatMessage> = emptyList(),
     val error: String? = null,
+    /**
+     * What the familiar is asking first, waiting for Allow or Don't: something that changes things
+     * after outside text (a look-up, a picture) was in the conversation, or that lets someone in.
+     */
+    val confirm: ToolConfirmEvent? = null,
 )
 
 private fun MessageView.toChat() = ChatMessage(
@@ -120,8 +126,10 @@ object ConversationReducer {
             if (chips.any { it.callId == done.callId }) chips.map { if (it.callId == done.callId) done else it } else chips + done
         }
 
+        is ServerEvent.ToolConfirm -> state.copy(confirm = event.event)
+        is ServerEvent.ToolConfirmed -> if (state.confirm?.callId == event.event.callId) state.copy(confirm = null) else state
         is ServerEvent.Error -> state.copy(error = event.message)
-        ServerEvent.Cleared -> state.copy(messages = emptyList(), error = null)
+        ServerEvent.Cleared -> state.copy(messages = emptyList(), error = null, confirm = null)
         else -> state
     }
 

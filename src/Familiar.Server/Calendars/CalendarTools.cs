@@ -83,6 +83,13 @@ public sealed class CreateEventTool(CalendarStore store, Devices.DeviceTools dev
             ("duration_minutes", ToolSchema.Integer("How long it lasts. Optional; an hour if not given."))),
         ToolRisk.WriteOwn);
 
+    /// <summary>For the question asked first (BACKLOG item 44): "Add "Dentist" to your calendar, Tuesday at 15:00".</summary>
+    public string Describe(JsonObject arguments)
+    {
+        var time = ToolArgs.String(arguments, "time") is { } t ? $" at {t}" : "";
+        return $"Add \"{ToolArgs.Label(arguments, "title") ?? "an event"}\" to your calendar, {ToolArgs.String(arguments, "day") ?? "on a day"}{time}";
+    }
+
     /// <remarks>
     /// Day and time apart, and the day as a word if the user said one: given a single "start", the
     /// model worked out "Tuesday" from a Thursday as the Monday's date (2026-10-02). Split, it passes

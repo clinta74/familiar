@@ -67,6 +67,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -222,6 +224,23 @@ fun ChatScreen(session: FamiliarSession, actions: List<PlatformAction> = emptyLi
             Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
         }
 
+        // Asked first (a change after a look-up or a picture, or letting someone in): the turn waits
+        // for this, a minute at most, or a plain "yes" or "no" said or typed.
+        state.confirm?.let { asked ->
+            Surface(
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 8.dp)
+                    .semantics { liveRegion = LiveRegionMode.Polite },
+            ) {
+                Row(Modifier.padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("${asked.description}?", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { controller.answerConfirm(asked.callId, false) }) { Text("Don't") }
+                    Button(onClick = { controller.answerConfirm(asked.callId, true) }, modifier = Modifier.padding(start = 4.dp)) { Text("Allow") }
+                }
+            }
+        }
+
         picture?.let { chosen ->
             Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 pictures?.decode(chosen)?.let {
@@ -253,7 +272,9 @@ fun ChatScreen(session: FamiliarSession, actions: List<PlatformAction> = emptyLi
                 keyboardActions = KeyboardActions(onSend = { send() }),
                 modifier = Modifier.weight(1f),
             )
-            if (busy) {
+            // Stop while it's busy, unless something's typed: then Send, which answers a question it's
+            // asking ("yes") or interrupts with the new message, as the keyboard's Send already did.
+            if (busy && draft.isBlank() && picture == null) {
                 OutlinedButton(onClick = { session.stopReply() }, contentPadding = compact, modifier = Modifier.padding(start = 8.dp)) { Text("Stop") }
             } else {
                 Button(onClick = { send() }, enabled = draft.isNotBlank() || picture != null, contentPadding = compact, modifier = Modifier.padding(start = 8.dp)) { Text("Send") }

@@ -27,7 +27,7 @@ public sealed record ToolConfirmedEvent(string CallId, bool Approved);
 /// Confirmations in flight: a turn waits here while the user decides (PLAN.md §6.1). Answered from
 /// any of the account's devices; unanswered within <see cref="Timeout"/> means no.
 /// </summary>
-public sealed class ToolConfirmations(ConversationHub hub, TimeProvider clock)
+public sealed partial class ToolConfirmations(ConversationHub hub, TimeProvider clock)
 {
     public static readonly TimeSpan Timeout = TimeSpan.FromSeconds(60);
 
@@ -57,6 +57,21 @@ public sealed class ToolConfirmations(ConversationHub hub, TimeProvider clock)
             _pending.TryRemove(key, out _);
         }
     }
+
+    /// <summary>The question waiting for this account's answer, the newest if more than one; null if none.</summary>
+    public string? Waiting(Guid accountId) =>
+        _pending.Keys.Where(k => k.Account == accountId).Select(k => k.CallId).Order(StringComparer.Ordinal).LastOrDefault();
+
+    /// <summary>
+    /// A plain yes or no, said or typed while a question waits (BACKLOG item 44): the answer, as if
+    /// Allow or Don't was pressed. Null for anything else, which is a new message as usual.
+    /// </summary>
+    public static bool? Said(string text) =>
+        Devices.TextDrafts.IsYes(text) ? true : No().IsMatch(text.Trim()) ? false : null;
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"^(no|nope|nah|no thanks|no thank you|don't|do not|don't do it|cancel|cancel it|never mind|nevermind|not now|leave it|stop)([\s,!.]+(no|thanks|thank you|don't|cancel it|never mind))*[\s!.]*$",
+        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant)]
+    private static partial System.Text.RegularExpressions.Regex No();
 
     /// <summary>False when there's no such question waiting (already answered, or expired).</summary>
     public bool Answer(Guid accountId, string callId, bool approve)

@@ -43,6 +43,7 @@ public sealed class ConversationTurns(
     ToolChoice toolChoice,
     PromptCalibration calibration,
     PictureReader pictureReader,
+    ToolConfirmations confirmations,
     ILogger<ConversationTurns> logger)
 {
     /// <summary>
@@ -74,6 +75,16 @@ public sealed class ConversationTurns(
         await channel.TurnGate.WaitAsync(ct);
         try
         {
+            // A plain yes or no while it's asking first answers the question, as Allow or Don't would
+            // (BACKLOG item 44): the turn waiting on it goes on, not interrupted. Said hands-free,
+            // or typed, it's an answer, not a message: it isn't kept in the conversation.
+            if (imageId is null && ToolConfirmations.Said(text) is { } approve
+                && confirmations.Waiting(accountId) is { } callId && confirmations.Answer(accountId, callId, approve))
+            {
+                logger.ConfirmationSaid(approve);
+                return new Message { Role = MessageRole.User, Content = text, CreatedAt = clock.GetUtcNow() };
+            }
+
             await InterruptLockedAsync(channel);
 
             var conversation = await store.CurrentAsync(accountId, ct);

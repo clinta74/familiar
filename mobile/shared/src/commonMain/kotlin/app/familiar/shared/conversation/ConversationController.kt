@@ -370,6 +370,12 @@ class ConversationController(
         scope.launch { runCatching { api.interrupt(heard) } }
     }
 
+    /** Allow or don't what the familiar is asking first; the card goes at once. */
+    fun answerConfirm(callId: String, approve: Boolean) {
+        _state.update { if (it.confirm?.callId == callId) it.copy(confirm = null) else it }
+        scope.launch { runCatching { api.confirm(callId, approve) } }
+    }
+
     fun startOver() {
         scope.launch { runCatching { api.startOver() } }
     }

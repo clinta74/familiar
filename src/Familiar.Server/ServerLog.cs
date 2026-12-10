@@ -172,6 +172,9 @@ internal static partial class ServerLog
     [LoggerMessage(119, LogLevel.Information, "Tools offered: {Groups} (of {Count} groups), {Used} of {Budget} characters; fit: {Scores}")]
     public static partial void ToolGroupsOffered(this ILogger logger, string groups, int count, int used, int budget, string scores);
 
+    [LoggerMessage(123, LogLevel.Information, "A question asked first was answered by saying so: approved={Approved}")]
+    public static partial void ConfirmationSaid(this ILogger logger, bool approved);
+
     [LoggerMessage(120, LogLevel.Warning, "Couldn't rank the tool groups by meaning, only by words: {Reason}")]
     public static partial void ToolGroupsUnranked(this ILogger logger, string reason);
 

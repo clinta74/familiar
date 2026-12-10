@@ -3,6 +3,7 @@ package app.familiar.shared.api
 import app.familiar.shared.protocol.AccountResponse
 import app.familiar.shared.protocol.AddFeedRequest
 import app.familiar.shared.protocol.AvatarView
+import app.familiar.shared.protocol.ConfirmRequest
 import app.familiar.shared.protocol.CalendarView
 import app.familiar.shared.protocol.ChangePasswordRequest
 import app.familiar.shared.protocol.DeviceCalendarUpload
@@ -165,6 +166,16 @@ class FamiliarApi(
             http.post("api/conversation/interrupt") {
                 contentType(ContentType.Application.Json)
                 setBody(request ?: InterruptRequest())
+            }
+        }
+    }
+
+    /** Allow or don't what the familiar asked first (a `tool.confirm`). */
+    suspend fun confirm(callId: String, approve: Boolean) {
+        call<Unit> {
+            http.post("api/conversation/confirm") {
+                contentType(ContentType.Application.Json)
+                setBody(ConfirmRequest(callId, approve))
             }
         }
     }

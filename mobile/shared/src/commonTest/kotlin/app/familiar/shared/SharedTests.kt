@@ -97,6 +97,20 @@ class ReducerTests {
         assertEquals(Connection.Open, state.connection)
         assertEquals("resting", state.state)
     }
+
+    @Test
+    fun a_question_asked_first_shows_until_it_is_answered_anywhere() {
+        val asked = ServerEvent.parse(
+            "tool.confirm",
+            """{"replyId":"r1","callId":"c1","tool":"create_reminder","description":"Remind you: call mom, at 6:00 PM","expiresAt":"2026-12-10T14:01:00Z"}""",
+        )
+        val showing = run(asked)
+        assertEquals("Remind you: call mom, at 6:00 PM", showing.confirm?.description)
+
+        // Another question's answer leaves it; its own (here, elsewhere, or timed out) puts it away.
+        assertEquals("c1", ConversationReducer.apply(showing, ServerEvent.parse("tool.confirmed", """{"callId":"c2","approved":true}""")).confirm?.callId)
+        assertNull(ConversationReducer.apply(showing, ServerEvent.parse("tool.confirmed", """{"callId":"c1","approved":false}""")).confirm)
+    }
 }
 
 class ServerUrlTests {

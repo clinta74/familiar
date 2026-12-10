@@ -15,6 +15,9 @@ public sealed class RememberTool(MemoryStore memories) : ITool
             ("fact", ToolSchema.String("One short sentence about the user, e.g. \"Their sister lives in Leeds.\""))),
         ToolRisk.WriteOwn);
 
+    /// <summary>For the question asked first (BACKLOG item 44).</summary>
+    public string Describe(JsonObject arguments) => $"Remember \"{ToolArgs.Label(arguments, "fact", MemoryFact.MaxTextLength)}\"";
+
     public async Task<ToolResult> InvokeAsync(ToolContext context, JsonObject arguments, CancellationToken ct)
     {
         if (ToolArgs.Label(arguments, "fact", MemoryFact.MaxTextLength) is not { } fact)
@@ -38,6 +41,9 @@ public sealed class ForgetTool(MemoryStore memories) : ITool
         ToolSchema.Object(["about"],
             ("about", ToolSchema.String("What to forget, in a few words, e.g. \"my sister\" or \"the tea\"."))),
         ToolRisk.WriteOwn);
+
+    /// <summary>For the question asked first (BACKLOG item 44).</summary>
+    public string Describe(JsonObject arguments) => $"Forget what you know about {ToolArgs.Label(arguments, "about") ?? "that"}";
 
     public async Task<ToolResult> InvokeAsync(ToolContext context, JsonObject arguments, CancellationToken ct)
     {

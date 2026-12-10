@@ -24,11 +24,22 @@ public sealed class SetTimerTool(Scheduler scheduler) : ITool
             ("label", ToolSchema.String("What it's for, in a word or two, e.g. \"pasta\". Optional."))),
         ToolRisk.WriteOwn);
 
+    /// <summary>For the question asked first (BACKLOG item 44): "Set a timer for 5 minutes (pasta)".</summary>
+    public string Describe(JsonObject arguments)
+    {
+        var seconds = (int)Math.Round(Seconds(arguments));
+        var label = ToolArgs.Label(arguments, "label") is { } l ? $" ({l})" : "";
+        return seconds < 1 ? $"Set a timer{label}" : $"Set a timer for {Spoken.Duration(seconds)}{label}";
+    }
+
+    private static double Seconds(JsonObject arguments) =>
+        (ToolArgs.Number(arguments, "hours") ?? 0) * 3600
+        + (ToolArgs.Number(arguments, "minutes") ?? 0) * 60
+        + (ToolArgs.Number(arguments, "seconds") ?? 0);
+
     public async Task<ToolResult> InvokeAsync(ToolContext context, JsonObject arguments, CancellationToken ct)
     {
-        var seconds = (ToolArgs.Number(arguments, "hours") ?? 0) * 3600
-            + (ToolArgs.Number(arguments, "minutes") ?? 0) * 60
-            + (ToolArgs.Number(arguments, "seconds") ?? 0);
+        var seconds = Seconds(arguments);
 
         if (seconds < 1)
         {
@@ -90,6 +101,17 @@ public sealed class CreateReminderTool(Scheduler scheduler) : ITool
             ("in_minutes", ToolSchema.Integer("Or: how many minutes from now.")),
             ("alarm", ToolSchema.Boolean("True when it should ring until dismissed, like an alarm clock: waking up (\"wake me at 7\") or anything they say must not be missed."))),
         ToolRisk.WriteOwn);
+
+    /// <summary>For the question asked first (BACKLOG item 44): "Set a reminder "call Mum" for 18:00".</summary>
+    public string Describe(JsonObject arguments)
+    {
+        var what = ToolArgs.Bool(arguments, "alarm") == true ? "an alarm" : "a reminder";
+        var text = ToolArgs.Label(arguments, "text") is { } t ? $" \"{t}\"" : "";
+        var when = ToolArgs.Number(arguments, "in_minutes") is { } minutes and > 0
+            ? $" in {Spoken.Duration((int)Math.Round(minutes * 60))}"
+            : ToolArgs.String(arguments, "time") is { } time ? $" for {time}" : "";
+        return $"Set {what}{text}{when}";
+    }
 
     public async Task<ToolResult> InvokeAsync(ToolContext context, JsonObject arguments, CancellationToken ct)
     {
@@ -249,6 +271,15 @@ public sealed class CancelScheduledTool(Scheduler scheduler) : ITool
             ("label", ToolSchema.String("Words from its label or text, to say which one. Leave out if there's only one.")),
             ("all", ToolSchema.Boolean("Cancel every one that matches, rather than just one."))),
         ToolRisk.WriteOwn);
+
+    /// <summary>For the question asked first (BACKLOG item 44): "Cancel the timer "pasta"".</summary>
+    public string Describe(JsonObject arguments)
+    {
+        var all = ToolArgs.Bool(arguments, "all") == true;
+        var kind = ToolArgs.String(arguments, "kind")?.ToLowerInvariant() is { } k && k is "timer" or "reminder" ? k : "timer or reminder";
+        var label = ToolArgs.Label(arguments, "label") is { } l ? $" \"{l}\"" : "";
+        return all ? $"Cancel every {kind}{label}" : $"Cancel the {kind}{label}";
+    }
 
     public async Task<ToolResult> InvokeAsync(ToolContext context, JsonObject arguments, CancellationToken ct)
     {
