@@ -267,16 +267,25 @@ fun ChatScreen(session: FamiliarSession, actions: List<PlatformAction> = emptyLi
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 if (pictures != null) {
+                    // The camera when there is one, and the gallery beside it.
+                    fun add(get: suspend () -> ByteArray?) {
+                        scope.launch {
+                            runCatching { get() }
+                                .onSuccess { picked -> picked?.let { picture = it } }
+                                .onFailure { controller.showError(it.message ?: "Couldn't open that picture.") }
+                        }
+                    }
+                    if (pictures.canTakePhoto) {
+                        RoundButton(
+                            Glyphs.Camera,
+                            "Take a photo",
+                            modifier = Modifier.clickable(role = Role.Button) { add { pictures.takePhoto() } },
+                        )
+                    }
                     RoundButton(
                         Glyphs.Picture,
-                        "Add a picture",
-                        modifier = Modifier.clickable(role = Role.Button) {
-                            scope.launch {
-                                runCatching { pictures.pick() }
-                                    .onSuccess { picked -> picked?.let { picture = it } }
-                                    .onFailure { controller.showError(it.message ?: "Couldn't open that picture.") }
-                            }
-                        },
+                        if (pictures.canTakePhoto) "Choose a picture from the gallery" else "Add a picture",
+                        modifier = Modifier.clickable(role = Role.Button) { add { pictures.pick() } },
                     )
                 }
                 if (session.microphone != null) {

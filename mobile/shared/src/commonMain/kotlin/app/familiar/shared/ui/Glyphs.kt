@@ -8,11 +8,16 @@ import androidx.compose.ui.unit.dp
 
 /**
  * The chat's few icons, drawn from Material's paths (Apache 2.0) rather than pulling in the whole
- * icon library for three: one line style for the picture, talking and hands-free buttons.
+ * icon library for four: one line style for the camera, picture, talking and hands-free buttons.
  */
 object Glyphs {
     val Picture: ImageVector by lazy {
         glyph("Picture", "M21,19V5c0,-1.1 -0.9,-2 -2,-2H5c-1.1,0 -2,0.9 -2,2v14c0,1.1 0.9,2 2,2h14c1.1,0 2,-0.9 2,-2zM8.5,13.5l2.5,3.01L14.5,12l4.5,6H5l3.5,-4.5z")
+    }
+
+    /** Take a photo: a camera. */
+    val Camera: ImageVector by lazy {
+        glyph("Camera", "M12,12m-3.2,0a3.2,3.2 0,1 1,6.4 0a3.2,3.2 0,1 1,-6.4 0M9,2L7.17,4H4c-1.1,0 -2,0.9 -2,2v12c0,1.1 0.9,2 2,2h16c1.1,0 2,-0.9 2,-2V6c0,-1.1 -0.9,-2 -2,-2h-3.17L15,2H9zM12,17c-2.76,0 -5,-2.24 -5,-5s2.24,-5 5,-5 5,2.24 5,5 -2.24,5 -5,5z")
     }
 
     val Mic: ImageVector by lazy {

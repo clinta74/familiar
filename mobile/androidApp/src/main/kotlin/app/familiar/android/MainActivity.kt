@@ -5,7 +5,9 @@ import app.familiar.shared.platform.PicturePicker
 import androidx.activity.result.PickVisualMediaRequest
 import android.Manifest
 import android.app.role.RoleManager
+import android.content.ActivityNotFoundException
 import android.content.Context
+import android.content.pm.PackageManager
 import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -26,7 +28,9 @@ import app.familiar.shared.ui.FamiliarApp
 import app.familiar.shared.voice.AndroidHandsFree
 import app.familiar.shared.voice.AndroidMicrophone
 import app.familiar.shared.voice.AndroidSpeechAudio
+import androidx.core.content.FileProvider
 import androidx.lifecycle.lifecycleScope
+import java.io.File
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -62,7 +66,52 @@ class MainActivity : ComponentActivity() {
         pictureAnswer = null
     }
 
+    private var photoAnswer: CompletableDeferred<Boolean>? = null
+
+    /**
+     * The phone's camera app, writing into Familiar's cache through its file provider: no camera
+     * permission needed. If Familiar was closed behind the camera (it's memory-hungry; folding
+     * the phone does it too), the photo still arrives, and waits in the chat like a shared one.
+     */
+    private val camera = registerForActivityResult(ActivityResultContracts.TakePicture()) { taken ->
+        val answer = photoAnswer
+        photoAnswer = null
+        when {
+            answer != null -> answer.complete(taken)
+            taken -> lifecycleScope.launch {
+                runCatching { withContext(Dispatchers.IO) { readPhoto() } }
+                    .onSuccess { SharedPictures.pending.value = it }
+            }
+        }
+    }
+
+    private val photoFile: File get() = File(File(cacheDir, "camera").apply { mkdirs() }, "photo.jpg")
+
+    /** The photo just taken, shrunk like any other, and its full-size file gone. */
+    private fun readPhoto(): ByteArray =
+        try { AndroidPictures.shrink(contentResolver, Uri.fromFile(photoFile)) } finally { photoFile.delete() }
+
     private val pictures = object : PicturePicker {
+        override val canTakePhoto: Boolean
+            get() = packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)
+
+        override suspend fun takePhoto(): ByteArray? {
+            photoAnswer?.complete(false)
+            val answer = CompletableDeferred<Boolean>().also { photoAnswer = it }
+            photoFile.delete()
+            try {
+                camera.launch(FileProvider.getUriForFile(this@MainActivity, "$packageName.pictures", photoFile))
+            } catch (exception: ActivityNotFoundException) {
+                photoAnswer = null
+                throw IllegalStateException("There's no camera app to take one with.", exception)
+            }
+            if (!answer.await()) {
+                photoFile.delete()
+                return null
+            }
+            return withContext(Dispatchers.IO) { readPhoto() }
+        }
+
         override suspend fun pick(): ByteArray? {
             pictureAnswer?.complete(null)
             val answer = CompletableDeferred<Uri?>().also { pictureAnswer = it }

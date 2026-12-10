@@ -8,6 +8,16 @@ original request and notes follow where they're worth keeping.
 
 ## Web app
 
+### ~~A camera button beside the gallery~~ — done (2026-12-09, asked that day)
+
+The chat's picture button only opened the photo picker. When the phone has a camera, a camera
+button now sits before it. It opens the phone's own camera app, which writes into Familiar's
+cache through a file provider, so Familiar needs no camera permission. The photo is shrunk and
+re-saved like any other picture, with its location left behind, and the full-size file is
+deleted. The gallery button is unchanged. If Familiar is closed behind the camera (it's
+memory-hungry, and folding the phone does it too), the photo still arrives and waits in the
+chat, like a shared one.
+
 ### 42. ~~The conversation keeps its room in the prompt~~ — done (2026-12-03, asked that day)
 
 "Facts about the maple tree I just planted", a good answer, then "is there more you can tell me?" -

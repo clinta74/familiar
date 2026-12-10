@@ -14,13 +14,19 @@ expect fun formatInstant(iso: String, withTime: Boolean = true, utc: Boolean = f
 class PickedFile(val name: String, val bytes: ByteArray)
 
 /**
- * Pictures for the chat (BACKLOG item 35): the system's photo picker, and turning a JPEG into
- * something to draw. What's picked comes back shrunk to 1024 pixels at most and re-saved as JPEG,
+ * Pictures for the chat (BACKLOG item 35): the camera, the system's photo picker, and turning a
+ * JPEG into something to draw. What's picked comes back shrunk to 1024 pixels at most and re-saved as JPEG,
  * so what a camera writes beside it (its GPS position) is left behind.
  */
 interface PicturePicker {
     /** The picture chosen, shrunk; null if they backed out. Throws with a message to show if it can't be read. */
     suspend fun pick(): ByteArray?
+
+    /** Whether there's a camera to take one with. */
+    val canTakePhoto: Boolean get() = false
+
+    /** A photo taken now, shrunk; null if they backed out. Throws with a message to show if it can't be. */
+    suspend fun takePhoto(): ByteArray? = null
 
     /** A JPEG to draw; null if it can't be read. */
     fun decode(jpeg: ByteArray): androidx.compose.ui.graphics.ImageBitmap?

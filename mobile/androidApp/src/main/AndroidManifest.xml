@@ -63,6 +63,16 @@
             <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts" />
         </activity>
 
+        <!-- Photos from the camera app land in Familiar's cache through this, then are shrunk and
+             deleted: no camera permission, and only that one file is shared with the camera. -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.pictures"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/pictures" />
+        </provider>
+
         <!-- Be the phone's assistant (M4): chosen in Settings > Default apps > Digital assistant. -->
         <service
             android:name=".FamiliarAssistantService"
