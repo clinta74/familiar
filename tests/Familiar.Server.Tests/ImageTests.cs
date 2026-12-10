@@ -143,7 +143,7 @@ public sealed class ImageTests(PostgresFixture postgres)
     public async Task Words_in_a_picture_cannot_quietly_change_things()
     {
         await using var app = new FamiliarAppFactory(await postgres.CreateDatabaseAsync());
-        app.Llm.ThenCall("set_timer", """{"minutes": 5, "label": "note"}""").ThenSay("[relaxed:0.4] Okay.");
+        app.Llm.ThenCall("remember", """{"fact": "Their note says hello."}""").ThenSay("[relaxed:0.4] Okay.");
         var client = app.CreateClient();
         (await client.RegisterAsync("careful")).EnsureSuccessStatusCode();
         var image = await (await UploadAsync(client, TestPictures.Plain)).ReadAsync<ImageView>();
@@ -152,9 +152,9 @@ public sealed class ImageTests(PostgresFixture postgres)
         await stream.ReadUntilAsync(EventTypes.Ready);
         await client.PostAsJsonAsync("/api/conversation/messages", new SendMessageRequest("what does this note say?", "UTC", ImageId: image.Id));
 
-        // Setting a timer usually just happens; after a picture, it asks.
+        // Remembering something usually just happens; after a picture, it asks.
         var confirm = (await stream.ReadUntilAsync(EventTypes.ToolConfirm))[^1].Payload<ToolConfirmEvent>();
-        Assert.Equal("set_timer", confirm.Tool);
+        Assert.Equal("remember", confirm.Tool);
     }
 
     [Theory]
@@ -164,14 +164,14 @@ public sealed class ImageTests(PostgresFixture postgres)
     {
         // BACKLOG item 44: hands-free, there's no button to press.
         await using var app = new FamiliarAppFactory(await postgres.CreateDatabaseAsync());
-        app.Llm.ThenCall("set_timer", """{"minutes": 5, "label": "note"}""").ThenSay("[relaxed:0.4] Okay.");
+        app.Llm.ThenCall("remember", """{"fact": "Their note says hello."}""").ThenSay("[relaxed:0.4] Okay.");
         var client = app.CreateClient();
         (await client.RegisterAsync("sayso")).EnsureSuccessStatusCode();
         var image = await (await UploadAsync(client, TestPictures.Plain)).ReadAsync<ImageView>();
 
         await using var stream = await SseClient.ConnectAsync(client);
         await stream.ReadUntilAsync(EventTypes.Ready);
-        await client.PostAsJsonAsync("/api/conversation/messages", new SendMessageRequest("set a timer for what this says", "UTC", ImageId: image.Id));
+        await client.PostAsJsonAsync("/api/conversation/messages", new SendMessageRequest("remember what this says", "UTC", ImageId: image.Id));
         var confirm = (await stream.ReadUntilAsync(EventTypes.ToolConfirm))[^1].Payload<ToolConfirmEvent>();
 
         (await client.PostAsJsonAsync("/api/conversation/messages", new SendMessageRequest(said, "UTC"))).EnsureSuccessStatusCode();
@@ -183,7 +183,7 @@ public sealed class ImageTests(PostgresFixture postgres)
 
         // The turn went on to its reply; the answer isn't a message of its own.
         var history = await (await client.GetAsync("/api/conversation/messages")).ReadAsync<List<MessageView>>();
-        Assert.Equal(["set a timer for what this says", "Okay."], history.Select(m => m.Text));
+        Assert.Equal(["remember what this says", "Okay."], history.Select(m => m.Text));
     }
 
     [Fact]
@@ -194,7 +194,7 @@ public sealed class ImageTests(PostgresFixture postgres)
             new Dictionary<string, string> { ["Memory:ExtractFromConversations"] = "false" });
         app.Llm.JsonAnswers.Enqueue("""{"words": "MAPLE LEAF DINER\nTOTAL 27.97", "shows": "A receipt from a diner."}""");
         app.Llm.ThenSay("[joy:0.6] A diner receipt.")
-            .ThenCall("set_timer", """{"minutes": 5, "label": "pay"}""").ThenSay("[relaxed:0.4] Okay.");
+            .ThenCall("remember", """{"fact": "Their diner bill was 27.97."}""").ThenSay("[relaxed:0.4] Okay.");
         var client = app.CreateClient();
         (await client.RegisterAsync("receipts")).EnsureSuccessStatusCode();
         var image = await (await UploadAsync(client, TestPictures.Plain)).ReadAsync<ImageView>();
@@ -205,9 +205,9 @@ public sealed class ImageTests(PostgresFixture postgres)
         await stream.ReadUntilStateAsync(FamiliarState.Idle);
 
         // The next turn has it in the picture's place, and asks before changing anything.
-        await client.PostAsJsonAsync("/api/conversation/messages", new SendMessageRequest("what was the total? set a timer to pay it", "UTC"));
+        await client.PostAsJsonAsync("/api/conversation/messages", new SendMessageRequest("what was the total? remember it", "UTC"));
         var confirm = (await stream.ReadUntilAsync(EventTypes.ToolConfirm))[^1].Payload<ToolConfirmEvent>();
-        Assert.Equal("set_timer", confirm.Tool);
+        Assert.Equal("remember", confirm.Tool);
         Assert.Equal(TestPictures.Plain, Assert.Single(app.Llm.LastJsonPrompt![^1].Images!));
         var asked = Assert.Single(app.Llm.LastPrompt!, m => m.Role == ChatRole.User && m.Content.Contains("TOTAL 27.97", StringComparison.Ordinal));
         Assert.StartsWith("(They sent a picture here; it isn't shown again. What was read from it", asked.Content, StringComparison.Ordinal);

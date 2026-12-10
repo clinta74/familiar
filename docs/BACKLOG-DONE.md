@@ -8,6 +8,23 @@ original request and notes follow where they're worth keeping.
 
 ## Web app
 
+### 45. ~~Everyday changes don't ask first after a look-up or picture~~ — done (2026-12-10, asked that day)
+
+Before item 41, the ask-first rule only covered the same reply as a look-up or picture. Items 41
+and 43 widened it to the next few replies, so "what's the weather?" followed by "set a timer" asked.
+The user chose not to be asked about these. Timers, reminders and alarms, cancelling them,
+calendar events, texts and Home Assistant (`ToolExecutor.GoAheadAfterOutsideText`) now go ahead
+even when outside text is in the conversation.
+
+Still asked first:
+- **Letting someone in**, which always asked (`WriteExternal`).
+- **MCP actions.**
+- **Remembering and forgetting:** words planted there would stay for good.
+- **Calls, directions and the shopping list.**
+
+A text the phone sends itself is still read back first, and goes only with the user's own yes in
+their next message (item 39).
+
 ### 44. ~~The phone never showed "asked first", so timers and reminders failed~~ — done (2026-12-10, reported that day)
 
 Timers, reminders and alarms set from the phone "failed". The NAS log showed `Tool

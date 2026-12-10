@@ -578,17 +578,18 @@ public sealed class LookUpTests(PostgresFixture postgres)
         var (app, client, _) = await StartAsync(postgres, lookUps: true);
         await using (app)
         {
-            app.Llm.ThenCall("define", """{"word": "petrichor"}""").ThenCall("set_timer", """{"minutes": 5}""").ThenSay("[joy:0.4] Done.");
+            app.Llm.ThenCall("define", """{"word": "petrichor"}""").ThenCall("remember", """{"fact": "They love petrichor."}""").ThenSay("[joy:0.4] Done.");
             await using var stream = await SseClient.ConnectAsync(client);
             await stream.ReadUntilAsync(EventTypes.Ready);
 
-            await SayAsync(client, "What's petrichor? Then set a 5 minute timer.");
+            await SayAsync(client, "What's petrichor? Then remember I love it.");
             var confirm = (await stream.ReadUntilAsync(EventTypes.ToolConfirm))[^1].Payload<ToolConfirmEvent>();
-            Assert.Equal("set_timer", confirm.Tool);
+            Assert.Equal("remember", confirm.Tool);
 
             await client.PostAsJsonAsync("/api/conversation/confirm", new ConfirmRequest(confirm.CallId, false));
+            var finished = (await stream.ReadUntilAsync(EventTypes.ToolFinished)).Select(e => e.Payload<ToolFinishedEvent>()).Last(f => f.Tool == "remember");
+            Assert.False(finished.Ok);
             await stream.ReadUntilStateAsync(FamiliarState.Idle);
-            Assert.Empty(await (await client.GetAsync("/api/jobs")).ReadAsync<List<JobView>>());
         }
     }
 
@@ -668,12 +669,20 @@ public sealed class LookUpTests(PostgresFixture postgres)
             await SayAsync(client, "What's petrichor?");
             await stream.ReadUntilStateAsync(FamiliarState.Idle);
 
+            app.Llm.ThenCall("remember", """{"fact": "They love petrichor."}""").ThenSay("[joy:0.4] Done.");
+            await SayAsync(client, "Remember I love it.");
+            var confirm = (await stream.ReadUntilAsync(EventTypes.ToolConfirm))[^1].Payload<ToolConfirmEvent>();
+            Assert.Equal("remember", confirm.Tool);
+            await client.PostAsJsonAsync("/api/conversation/confirm", new ConfirmRequest(confirm.CallId, true));
+            var finished = (await stream.ReadUntilAsync(EventTypes.ToolFinished))[^1].Payload<ToolFinishedEvent>();
+            Assert.True(finished.Ok);
+            await stream.ReadUntilStateAsync(FamiliarState.Idle);
+
+            // A timer, though, just starts: the user chose not to be asked about those (BACKLOG item 45).
             app.Llm.ThenCall("set_timer", """{"minutes": 5}""").ThenSay("[joy:0.4] Done.");
             await SayAsync(client, "Set a 5 minute timer.");
-            var confirm = (await stream.ReadUntilAsync(EventTypes.ToolConfirm))[^1].Payload<ToolConfirmEvent>();
-            Assert.Equal("set_timer", confirm.Tool);
-            await client.PostAsJsonAsync("/api/conversation/confirm", new ConfirmRequest(confirm.CallId, true));
-            await stream.ReadUntilStateAsync(FamiliarState.Idle);
+            var events = await stream.ReadUntilStateAsync(FamiliarState.Idle);
+            Assert.DoesNotContain(events, e => e.Type == EventTypes.ToolConfirm);
             Assert.Single(await (await client.GetAsync("/api/jobs")).ReadAsync<List<JobView>>());
         }
     }

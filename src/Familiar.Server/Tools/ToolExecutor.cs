@@ -104,6 +104,20 @@ public sealed partial class ToolExecutor(
 {
     private readonly Dictionary<string, ITool> _tools = tools.ToDictionary(t => t.Definition.Name, StringComparer.Ordinal);
 
+    /// <summary>
+    /// Changes that go ahead without asking even when outside text is in the conversation (BACKLOG
+    /// item 45): a timer, reminder or alarm, cancelling one, a calendar event, a text, and the home's
+    /// lights and the like. Asked first after every look-up and picture, they were most of what the
+    /// question was about - "what's the weather? … set a timer" asked - and the user chose not to be
+    /// asked. A text is still read back and needs their own yes before the phone sends it itself
+    /// (item 39); letting someone in is <see cref="ToolRisk.WriteExternal"/> and always asks.
+    /// Remembering and forgetting still ask: words planted there would stay for good.
+    /// </summary>
+    public static readonly IReadOnlySet<string> GoAheadAfterOutsideText = new HashSet<string>(StringComparer.Ordinal)
+    {
+        "set_timer", "create_reminder", "cancel_scheduled", "create_event", "send_text", "home",
+    };
+
     /// <summary>At most this many look-ups a reply: enough to answer, not enough to go wandering.</summary>
     public const int MaxLookUpsPerReply = 3;
 
@@ -169,8 +183,10 @@ public sealed partial class ToolExecutor(
         try
         {
             // After a look-up, outside text has been in the conversation: anything that changes
-            // something asks first, so the text can't quietly make it act.
-            if (risk == ToolRisk.WriteExternal || (risk == ToolRisk.WriteOwn && (context.Turn.LookUps > 0 || context.Turn.OutsideText)))
+            // something asks first, so the text can't quietly make it act - but for the everyday
+            // changes the user chose not to be asked about (GoAheadAfterOutsideText).
+            if (risk == ToolRisk.WriteExternal
+                || (risk == ToolRisk.WriteOwn && (context.Turn.LookUps > 0 || context.Turn.OutsideText) && !GoAheadAfterOutsideText.Contains(call.Name)))
             {
                 approved = await confirmations.AskAsync(context, call, tool.Describe(call.Arguments), ct);
             }
