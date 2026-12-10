@@ -24,4 +24,11 @@ public sealed class MessageImage
     public int Height { get; init; }
 
     public DateTimeOffset CreatedAt { get; init; }
+
+    /// <summary>
+    /// What was in it, read by the model after the reply to it (BACKLOG item 43): a sentence on what
+    /// it shows, then the words in it. Stands in for the picture in the next few turns' prompts. Null
+    /// until read, or if it couldn't be.
+    /// </summary>
+    public string? Reading { get; set; }
 }

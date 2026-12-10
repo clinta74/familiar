@@ -90,6 +90,35 @@ public sealed class ConversationStore(IDbContextFactory<FamiliarDbContext> facto
         return ToolNotes.For(history, runs);
     }
 
+    /// <summary>
+    /// What was read from the pictures of <paramref name="history"/>'s latest user messages (BACKLOG
+    /// item 43), by message id: only those <see cref="PictureReader.Recent"/> keeps, and only read ones.
+    /// </summary>
+    public async Task<IReadOnlyDictionary<Guid, string>> PictureReadingsAsync(Guid accountId, IReadOnlyList<Message> history, CancellationToken ct)
+    {
+        var recent = PictureReader.Recent(history);
+        if (recent.Count == 0)
+        {
+            return new Dictionary<Guid, string>();
+        }
+
+        var images = recent.Select(m => m.ImageId!.Value).ToList();
+        await using var db = await factory.CreateDbContextAsync(ct);
+        var readings = await db.MessageImages.AsNoTracking()
+            .Where(i => i.AccountId == accountId && images.Contains(i.Id) && i.Reading != null)
+            .Select(i => new { i.Id, i.Reading })
+            .ToDictionaryAsync(i => i.Id, i => i.Reading!, ct);
+        return recent.Where(m => readings.ContainsKey(m.ImageId!.Value)).ToDictionary(m => m.Id, m => readings[m.ImageId!.Value]);
+    }
+
+    /// <summary>Keeps what was read from a picture (see <see cref="MessageImage.Reading"/>).</summary>
+    public async Task SetImageReadingAsync(Guid accountId, Guid imageId, string reading, CancellationToken ct)
+    {
+        await using var db = await factory.CreateDbContextAsync(ct);
+        await db.MessageImages.Where(i => i.Id == imageId && i.AccountId == accountId)
+            .ExecuteUpdateAsync(i => i.SetProperty(x => x.Reading, reading), ct);
+    }
+
     /// <summary>A user message's words as the model was given them (see <see cref="Message.PromptText"/>).</summary>
     public async Task SetPromptTextAsync(Guid messageId, string promptText, CancellationToken ct)
     {

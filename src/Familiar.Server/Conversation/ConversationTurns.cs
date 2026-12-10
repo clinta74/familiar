@@ -42,6 +42,7 @@ public sealed class ConversationTurns(
     IHostApplicationLifetime lifetime,
     ToolChoice toolChoice,
     PromptCalibration calibration,
+    PictureReader pictureReader,
     ILogger<ConversationTurns> logger)
 {
     /// <summary>
@@ -424,6 +425,7 @@ public sealed class ConversationTurns(
         var started = false;
         long? firstTextMs = null;
         VoicePipeline? voice = null;
+        byte[]? image = null;
 
         // Outlives the try: the voice worker uses the scope's TTS client until it's completed in finally.
         await using var scope = scopes.CreateAsyncScope();
@@ -438,11 +440,16 @@ public sealed class ConversationTurns(
             var conversationId = userMessage?.ConversationId ?? (await store.CurrentAsync(accountId, ct)).Id;
             var history = await store.HistoryAsync(conversationId, userMessage?.Id ?? Guid.Empty, llmOptions.HistoryMessages, ct);
             var (toolNotes, outsideNotes) = await store.ToolNotesAsync(accountId, history, ct);
+            // What was read from a recent picture (BACKLOG item 43): a reading still going is waited for,
+            // so "what was the total?" straight after a receipt has it.
+            await pictureReader.WaitAsync(accountId, ct);
+            var pictureReadings = await store.PictureReadingsAsync(accountId, history, ct);
             var home = Familiars.HomePlaces.HomeOf(profile);
             var situation = await situations.ForAsync(
                 accountId, request.Zone, now, userMessage?.CreatedAt ?? now, ct, profile.LookUps ? profile.HomePlace : null, profile.LookUps ? home : null);
-            // A picture goes to the model with its own message only; later turns are told one was there.
-            var image = userMessage?.ImageId is { } imageId ? await store.ImageAsync(accountId, imageId, ct) : null;
+            // A picture goes to the model with its own message only; later turns are told one was there,
+            // and what was read from it once the reply's over (BACKLOG item 43).
+            image = userMessage?.ImageId is { } imageId ? await store.ImageAsync(accountId, imageId, ct) : null;
 
             // The tools first (a greeting gets none): the history is fitted around them. When they'd take
             // more than their share of the window, the core and the groups that fit what was asked (BACKLOG item 42).
@@ -457,7 +464,7 @@ public sealed class ConversationTurns(
                 ct);
             var context = new PromptContext(
                 profile, username, history, userMessage?.Content ?? "", now, request.Zone, situation.Notes, situation.Memories,
-                Familiars.AppearanceView.Parse(profile.Appearance).Look(), profile.HomePlace, image, toolNotes);
+                Familiars.AppearanceView.Parse(profile.Appearance).Look(), profile.HomePlace, image, toolNotes, pictureReadings);
 
             // Leaner by stages when it won't fit (Stages): the older replies' tool notes, fewer memories, newest kept.
             IReadOnlyList<ChatMessage> Build(IReadOnlyList<Message> kept, int lean)
@@ -585,8 +592,9 @@ public sealed class ConversationTurns(
             var toolContext = new ToolContext(accountId, replyId, request.Zone, clock.GetUtcNow(), profile.LookUps, profile.HomePlace, request.From, home,
                 UserLinks(history, userMessage), userMessage?.Content);
             // Words in a picture are someone else's, like a look-up's: changes after it ask first. So are
-            // a recent look-up's, still in the prompt for follow-up questions (BACKLOG item 41).
-            toolContext.Turn.OutsideText = image is not null || outsideNotes;
+            // a recent look-up's, still in the prompt for follow-up questions (BACKLOG item 41), and
+            // what was read from a recent picture (item 43).
+            toolContext.Turn.OutsideText = image is not null || outsideNotes || pictureReadings.Count > 0;
 
             // A text read back waits for this: a plain yes, in their own words, sends it (BACKLOG item 39).
             if (userMessage is not null)
@@ -673,6 +681,13 @@ public sealed class ConversationTurns(
             if (voice is not null)
             {
                 await voice.CompleteAsync();
+            }
+
+            // Read once the reply's over (BACKLOG item 43), interrupted or not: the picture's in the
+            // conversation either way.
+            if (image is not null && userMessage?.ImageId is { } readImage)
+            {
+                pictureReader.Start(accountId, readImage, image);
             }
         }
     }

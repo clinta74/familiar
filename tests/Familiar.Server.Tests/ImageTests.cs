@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text;
 using Familiar.Agent.Llm;
+using Familiar.Domain.Conversations;
 using Familiar.Server.Conversation;
 using Familiar.Server.Tests.Infrastructure;
 using Familiar.Server.Tools;
@@ -40,6 +41,30 @@ public sealed class ImageUnitTests
         Assert.Equal((4, 3), (width, height));
         Assert.Equal(TestPictures.Plain, bytes);
         Assert.DoesNotContain("GPS", Encoding.ASCII.GetString(bytes), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_reading_keeps_what_it_shows_then_its_words_and_no_more_than_its_share()
+    {
+        Assert.Equal("A receipt. Words in it: \"TOTAL 27.97\"", PictureReader.Note(" TOTAL 27.97\n", "A receipt. "));
+        Assert.Equal("A sunset over a lake.", PictureReader.Note("", "A sunset over a lake."));
+        Assert.Null(PictureReader.Note(" ", null));
+
+        var long_ = PictureReader.Note(string.Join(' ', Enumerable.Repeat("word", 1000)), "A page.")!;
+        Assert.True(long_.Length < PictureReader.MaxWords + 60, long_.Length.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        Assert.EndsWith("word…\"", long_, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Only_the_latest_messages_keep_their_pictures_reading()
+    {
+        Message User(Guid? image) => new() { Role = MessageRole.User, Content = "hi", ImageId = image };
+        Message Reply() => new() { Role = MessageRole.Assistant, Content = "ok" };
+        var old = User(Guid.NewGuid());
+        var recent = User(Guid.NewGuid());
+        IReadOnlyList<Message> history = [old, Reply(), User(null), Reply(), recent, Reply(), User(null), Reply(), User(null), Reply()];
+
+        Assert.Equal([recent], PictureReader.Recent(history));
     }
 
     [Fact]
@@ -117,6 +142,48 @@ public sealed class ImageTests(PostgresFixture postgres)
         // Setting a timer usually just happens; after a picture, it asks.
         var confirm = (await stream.ReadUntilAsync(EventTypes.ToolConfirm))[^1].Payload<ToolConfirmEvent>();
         Assert.Equal("set_timer", confirm.Tool);
+    }
+
+    [Fact]
+    public async Task What_was_read_from_a_picture_stays_for_the_follow_up_questions()
+    {
+        // BACKLOG item 43. Memory extraction off: its answers come from the same queue as the reading's.
+        await using var app = new FamiliarAppFactory(await postgres.CreateDatabaseAsync(),
+            new Dictionary<string, string> { ["Memory:ExtractFromConversations"] = "false" });
+        app.Llm.JsonAnswers.Enqueue("""{"words": "MAPLE LEAF DINER\nTOTAL 27.97", "shows": "A receipt from a diner."}""");
+        app.Llm.ThenSay("[joy:0.6] A diner receipt.")
+            .ThenCall("set_timer", """{"minutes": 5, "label": "pay"}""").ThenSay("[relaxed:0.4] Okay.");
+        var client = app.CreateClient();
+        (await client.RegisterAsync("receipts")).EnsureSuccessStatusCode();
+        var image = await (await UploadAsync(client, TestPictures.Plain)).ReadAsync<ImageView>();
+
+        await using var stream = await SseClient.ConnectAsync(client);
+        await stream.ReadUntilAsync(EventTypes.Ready);
+        var sent = await (await client.PostAsJsonAsync("/api/conversation/messages", new SendMessageRequest("what's this?", "UTC", ImageId: image.Id))).ReadAsync<MessageView>();
+        await stream.ReadUntilStateAsync(FamiliarState.Idle);
+
+        // The next turn has it in the picture's place, and asks before changing anything.
+        await client.PostAsJsonAsync("/api/conversation/messages", new SendMessageRequest("what was the total? set a timer to pay it", "UTC"));
+        var confirm = (await stream.ReadUntilAsync(EventTypes.ToolConfirm))[^1].Payload<ToolConfirmEvent>();
+        Assert.Equal("set_timer", confirm.Tool);
+        Assert.Equal(TestPictures.Plain, Assert.Single(app.Llm.LastJsonPrompt![^1].Images!));
+        var asked = Assert.Single(app.Llm.LastPrompt!, m => m.Role == ChatRole.User && m.Content.Contains("TOTAL 27.97", StringComparison.Ordinal));
+        Assert.StartsWith("(They sent a picture here; it isn't shown again. What was read from it", asked.Content, StringComparison.Ordinal);
+        Assert.EndsWith("what's this?", asked.Content, StringComparison.Ordinal);
+        await client.PostAsJsonAsync("/api/conversation/confirm", new ConfirmRequest(confirm.CallId, false));
+        await stream.ReadUntilStateAsync(FamiliarState.Idle);
+
+        // A few messages on, it's gone: only that a picture was there.
+        for (var i = 0; i < PictureReader.KeptFor; i++)
+        {
+            app.Llm.ThenSay("[relaxed:0.4] Mm.");
+            await client.PostAsJsonAsync("/api/conversation/messages", new SendMessageRequest($"and another thing {i}", "UTC"));
+            await stream.ReadUntilStateAsync(FamiliarState.Idle);
+        }
+
+        Assert.DoesNotContain(app.Llm.LastPrompt!, m => m.Content.Contains("TOTAL 27.97", StringComparison.Ordinal));
+        Assert.Contains(app.Llm.LastPrompt!, m => m.Role == ChatRole.User && m.Content == "(They sent a picture here; it isn't shown again.) what's this?");
+        Assert.NotEqual(Guid.Empty, sent.Id);
     }
 
     [Fact]

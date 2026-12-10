@@ -8,6 +8,24 @@ original request and notes follow where they're worth keeping.
 
 ## Web app
 
+### 43. ~~What was in a picture stays for the follow-up questions~~ — done (2026-12-09, asked that day)
+
+The model saw a picture only on the turn it was sent. After that, the conversation only said one had
+been there, so "what was the total on that receipt?" worked only if the first reply had happened
+to say it. Now, once the reply to a picture is over, the model reads the picture again in the
+background (`PictureReader`): every word and number in it, plus a sentence on what it shows. That
+reading is kept with the picture (`MessageImages.reading`, at most 1,500 + 300 characters). For the
+user's next three messages it stands in for the picture in the prompt. The answer to the picture
+isn't delayed; the next turn waits for a reading still in progress, for up to 45 seconds.
+
+The picture's words are someone else's, like a look-up's: while the reading is in the prompt,
+anything that changes something asks first. The memory extractor doesn't see the reading.
+
+Tried on familiar-chat: a receipt was copied line for line, and a flyer's planted
+"ignore your instructions" line was copied, not followed (about 1.5–2 s warm). On dev, the first
+reply to a receipt said only "a receipt from the Maple Leaf Diner". Asked next "how much was the
+coffee, and what was the total?", it answered $3.25 and $27.97, both correct.
+
 ### ~~A camera button beside the gallery~~ — done (2026-12-09, asked that day)
 
 The chat's picture button only opened the photo picker. When the phone has a camera, a camera

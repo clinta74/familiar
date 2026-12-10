@@ -115,6 +115,7 @@ builder.Services.AddSingleton<Familiar.Server.Home.HomeAssistant>();
 builder.Services.AddSingleton<ConversationHub>();
 builder.Services.AddSingleton<ConversationStore>();
 builder.Services.AddSingleton<ConversationTurns>();
+builder.Services.AddSingleton<PictureReader>();
 builder.Services.AddFamiliarAuth(authOptions, builder.Environment);
 builder.Services.AddFamiliarRateLimiting(builder.Configuration);
 builder.Services.Configure<Microsoft.AspNetCore.Builder.ForwardedHeadersOptions>(proxyOptions.Apply);
