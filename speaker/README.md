@@ -4,8 +4,8 @@ Talk to your familiar from a room, with no phone: a Raspberry Pi with a micropho
 Say the wake word, ask, and it answers in the familiar's own voice. The plan it's part of is
 [docs/DEVICES.md](../docs/DEVICES.md).
 
-**Not yet run on a Pi.** Its tests pass, and it has talked to a real server from a PC with recorded
-speech. The microphone, the wake word and the sound card are what's left to try.
+**Working on a Pi 2B with a USB headset** (2026-12-28): the wake word, questions and timers. Still to try:
+a microphone across a room, and being heard over its own voice.
 
 ## What it does
 

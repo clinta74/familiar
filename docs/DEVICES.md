@@ -1,8 +1,8 @@
 # Familiar — Room devices plan
 
 **Status: started (2026-12-28).** Talking to the familiar from a speaker in a room, hands-free, with
-no phone. Backlog item 46. The first version of the speaker program is in [speaker/](../speaker/README.md);
-it hasn't run on a Pi yet. The server is in [PLAN.md](PLAN.md), the phone apps in [MOBILE.md](MOBILE.md).
+no phone. Backlog item 46. The first version of the speaker program is in [speaker/](../speaker/README.md),
+and answers from a Pi 2B with a USB headset. The server is in [PLAN.md](PLAN.md), the phone apps in [MOBILE.md](MOBILE.md).
 
 ---
 
@@ -153,12 +153,21 @@ haven't agreed to be remembered; "remember that the bins go out on Tuesday" stil
 | **3. One box** | A Zero 2 W, microphone and speaker in one case | The kitchen speaker is in daily use for a week |
 | **4. Behaving like part of the house** | "The light" means this room's; timers ring where they were set; announcements to a room or everywhere; quiet hours; plain commands tried on Assist before the model | "Lights off" feels as quick as Home Assistant's |
 | **5. Who's speaking** | People record a few sentences; a small model on the CPU matches the voice; those who opt in get their own calendar, reminders and name on messages | It's right on real household voices, and says "I'm not sure who this is" rather than guess |
-| **6. Extras, as wanted** | Our own wake word ("Hey Pip"; needs training); the reSpeaker's light ring; the avatar on a screen; double-checking the wake word | - |
+| **6. Extras, as wanted** | A wake word from the familiar's name; the reSpeaker's light ring; the avatar on a screen; double-checking the wake word | - |
 
 **Tried so far (2026-12-28), from a PC with recorded speech against the dev server:** nothing sent without
 the wake word; a question answered in the familiar's voice; a ten-second timer set, chimed and announced;
 a story talked over, cut off, and stored as only what was heard. The wake word and end of speech were
-stand-ins there, so the real ones are untested.
+stand-ins there.
+
+**On the Pi 2B, with a USB headset, against the NAS (2026-12-28):** the real wake word heard, a question
+answered, a timer set. No timings or distances measured yet. Nginx Proxy Manager held the stream back
+until the site's nginx passed on the server's request not to (v0.3.34).
+
+**A wake word from the familiar's name:** the server already sends the name when a speaker connects. A
+detector that takes any phrase as text ("Hey" and the name) would follow a rename; training a model per
+name should hear better, but has to be redone for each. Try the first, on a Pi 2B and a Zero 2 W, against
+"Hey Jarvis", which stays as the fallback. Short names will set it off by mistake more.
 
 **On recognising voices:** good models are small enough for the CPU, but a command is only a second
 or two long and published accuracy is for longer speech. So it picks whose calendar to read, and
