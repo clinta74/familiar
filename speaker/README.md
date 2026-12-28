@@ -30,14 +30,19 @@ speech. The microphone, the wake word and the sound card are what's left to try.
 
 ## Setting it up
 
-1. Flash Raspberry Pi OS Lite with Raspberry Pi Imager; set the Wi-Fi, a user and SSH there. Use the
+The commands are for the test Pi: a Pi 2B called `pi-familiar`, signed in to as `clint`. For another,
+change those two. If the name isn't found, try `pi-familiar.local`, or its address from the router.
+
+1. Flash Raspberry Pi OS Lite with Raspberry Pi Imager. In its settings, give it the hostname
+   `pi-familiar` and the user `clint`, and turn on SSH. A Pi 2B has no Wi-Fi of its own: it needs a
+   network cable, or a USB adapter and the Wi-Fi set there too. Use the
    64-bit one if the Pi can run it (a Zero 2 W, or a Pi 2B marked v1.2). An earlier Pi 2B needs the
    32-bit one, where step 3 has to build a package or two and takes a while.
 2. Copy this folder to the Pi, from the repository on your computer:
    ```
-   scp -r speaker <user>@<pi>:familiar-speaker-source
+   scp -r speaker clint@pi-familiar:familiar-speaker-source
    ```
-3. On the Pi:
+3. Sign in to the Pi with `ssh clint@pi-familiar`. The rest is done there:
    ```
    sudo apt install -y python3-venv python3-dev build-essential alsa-utils mpg123
    python3 -m venv ~/familiar-speaker
@@ -48,8 +53,7 @@ speech. The microphone, the wake word and the sound card are what's left to try.
    ~/familiar-speaker/bin/familiar-speaker setup
    ~/familiar-speaker/bin/familiar-speaker test
    ```
-   If it's the wrong microphone or speaker, find the right names with `arecord -L` and `aplay -L`, and
-   put them in `~/.config/familiar-speaker/config.toml`.
+   You should hear a chime, then yourself. If not, see "Choosing the microphone and speaker" below.
 5. Try it with `~/familiar-speaker/bin/familiar-speaker run`: "Hey Jarvis", then a question.
 6. Keep it running, from now on and after a restart:
    ```
@@ -59,6 +63,41 @@ speech. The microphone, the wake word and the sound card are what's left to try.
    sudo loginctl enable-linger $USER
    ```
    Its log: `journalctl --user -u familiar-speaker -f`
+
+## Choosing the microphone and speaker
+
+For testing, a USB headset is easiest: it's both in one, and it can't hear itself. The Pi may go on using
+its own headphone jack, though, so it has to be told. List what there is:
+
+```
+arecord -L
+aplay -L
+```
+
+Find the lines starting `plughw:` that name the headset, and put them in
+`~/.config/familiar-speaker/config.toml`. They'll look something like this:
+
+```
+microphone = "plughw:CARD=Headset,DEV=0"
+speaker = "plughw:CARD=Headset,DEV=0"
+```
+
+Then run `test` again. A headset says nothing about hearing across a room, or over its own voice: those
+need the real microphone.
+
+## Updating it
+
+On the Pi, clear out the old copy: `rm -r ~/familiar-speaker-source`. Copy the folder over again (step 2),
+then on the Pi:
+
+```
+~/familiar-speaker/bin/pip install --force-reinstall --no-deps ~/familiar-speaker-source
+systemctl --user restart familiar-speaker
+```
+
+It stays signed in, and keeps its settings.
+
+## Signing it out
 
 To sign a speaker out, remove it from its account's devices in Settings on the website.
 

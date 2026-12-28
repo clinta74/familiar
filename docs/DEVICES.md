@@ -147,7 +147,7 @@ haven't agreed to be remembered; "remember that the bins go out on Tuesday" stil
 
 | Phase | What | Done when |
 |---|---|---|
-| **0. Prove it** - under way | The speaker program, on the Pi 2B with one microphone | It answers in the familiar's voice, and there are numbers for: time to first words, words heard right at 1, 3 and 5 m, false wake-ups in a day, the GPU memory a better speech-to-text model needs |
+| **0. Prove it** - under way | The speaker program, on the Pi 2B (`pi-familiar`): first with a USB headset, then a room microphone | It answers in the familiar's voice, and there are numbers for: time to first words, words heard right at 1, 3 and 5 m, false wake-ups in a day, the GPU memory a better speech-to-text model needs |
 | **1. Households** | Joining one; messages, the family calendar, shared reminders and list | Used between two phones. Needs no speaker, so it can go before phase 0 is finished |
 | **2. Speakers on the server** | Room devices, a conversation per device, the limits in §5, the Settings page | Two speakers hold two conversations at once, and phones work as before |
 | **3. One box** | A Zero 2 W, microphone and speaker in one case | The kitchen speaker is in daily use for a week |
