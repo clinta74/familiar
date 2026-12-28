@@ -87,6 +87,12 @@ speaker = "plughw:CARD=Headset,DEV=0"
 Then run `test` again. A headset says nothing about hearing across a room, or over its own voice: those
 need the real microphone.
 
+## If it says "Lost the server: The read operation timed out"
+
+It reached the server, but a proxy in front is holding the stream back. Update the site's image, which now
+asks the proxy not to. Or in Nginx Proxy Manager, edit Familiar's proxy host and turn on **Websockets
+Support**.
+
 ## Updating it
 
 On the Pi, clear out the old copy: `rm -r ~/familiar-speaker-source`. Copy the folder over again (step 2),
