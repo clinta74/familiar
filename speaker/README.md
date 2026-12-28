@@ -37,17 +37,19 @@ change those two. If the name isn't found, try `pi-familiar.local`, or its addre
    `pi-familiar` and the user `clint`, and turn on SSH. A Pi 2B has no Wi-Fi of its own: it needs a
    network cable, or a USB adapter and the Wi-Fi set there too. Use the
    64-bit one if the Pi can run it (a Zero 2 W, or a Pi 2B marked v1.2). An earlier Pi 2B needs the
-   32-bit one, where step 3 has to build a package or two and takes a while.
+   32-bit one.
 2. Copy this folder to the Pi, from the repository on your computer:
    ```
    scp -r speaker clint@pi-familiar:familiar-speaker-source
    ```
 3. Sign in to the Pi with `ssh clint@pi-familiar`. The rest is done there:
    ```
-   sudo apt install -y python3-venv python3-dev build-essential alsa-utils mpg123
+   sudo apt install -y python3-venv python3-dev build-essential alsa-utils mpg123 libopenblas0
    python3 -m venv ~/familiar-speaker
-   ~/familiar-speaker/bin/pip install ~/familiar-speaker-source
+   ~/familiar-speaker/bin/pip install --prefer-binary ~/familiar-speaker-source
    ```
+   Without `--prefer-binary`, a 32-bit Pi can spend hours building the newest numpy, when the one before
+   it is there ready-made.
 4. Sign it in, then check the sound:
    ```
    ~/familiar-speaker/bin/familiar-speaker setup
