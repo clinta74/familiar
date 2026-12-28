@@ -1,10 +1,10 @@
 # Familiar — Backlog
 
 Work that's agreed but not finished, in the order it'll be done. Bigger designs live in
-[PLAN.md](PLAN.md) and [MOBILE.md](MOBILE.md). When an item ships, move it to
+[PLAN.md](PLAN.md), [MOBILE.md](MOBILE.md) and [DEVICES.md](DEVICES.md). When an item ships, move it to
 [BACKLOG-DONE.md](BACKLOG-DONE.md) under the same number - code comments cite items by number
 ("BACKLOG item 21") - and say what was built and how it was checked. New items take the next
-number: **41**.
+number: **47**.
 
 ---
 
@@ -96,6 +96,13 @@ Ideas that came up and were set aside - not agreed. Each would need asking about
 The avatar draws at full rate all the time. When nothing's moving - no speech, no gesture, only
 breathing and blinks - 30 fps (or less) would do, and save battery in long hands-free sessions with
 the screen on (item 8 measured the 3D cost on the Fold).
+
+### 46. Room devices — proposed (asked 2026-12-28), not agreed yet
+
+Talking to the familiar from a speaker in a room, like Home Assistant's Voice PE but with Familiar's
+model behind it: speakers and their rooms on the server, and a "home" account they belong to. The
+plan, how it compares with Home Assistant's own voice control, and the decisions it needs first:
+[DEVICES.md](DEVICES.md).
 
 ## Voice and sound
 
