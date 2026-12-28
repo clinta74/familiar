@@ -77,7 +77,7 @@ public sealed partial class ToolChoice(IEnumerable<ITool> builtIn, IEmbedder emb
 
     /// <summary>The group a tool's in: its own, the MCP servers' for one that isn't built in, else the core.</summary>
     public string GroupFor(string tool) =>
-        GroupOf.GetValueOrDefault(tool) ?? (_builtIn.Contains(tool) || tool == "home" ? Core : Mcp);
+        GroupOf.GetValueOrDefault(tool) ?? (_builtIn.Contains(tool) || tool is "home" or Households.MessageHouseholdTool.Name ? Core : Mcp);
 
     /// <summary>
     /// The tools to offer, out of <paramref name="tools"/> (in their order), within <paramref name="budget"/>

@@ -10,6 +10,7 @@ using Familiar.Server.Calendars;
 using Familiar.Server.Hooks;
 using Familiar.Server.Conversation;
 using Familiar.Server.Familiars;
+using Familiar.Server.Households;
 using Familiar.Server.Infrastructure;
 using Familiar.Server.Memories;
 using Familiar.Server.Shopping;
@@ -112,6 +113,10 @@ builder.Services.AddHttpClient(nameof(Familiar.Server.Home.HomeAssistant), http 
 builder.Services.AddSingleton<Familiar.Server.Home.HomeAssistantSockets>();
 builder.Services.AddSingleton<Familiar.Server.Home.HomeAssistant>();
 
+// Households (BACKLOG item 46): messages between the people in one.
+builder.Services.AddSingleton<HouseholdStore>();
+builder.Services.AddHostedService<HouseholdDelivery>();
+
 builder.Services.AddSingleton<ConversationHub>();
 builder.Services.AddSingleton<ConversationStore>();
 builder.Services.AddSingleton<ConversationTurns>();
@@ -161,6 +166,7 @@ app.MapJobEndpoints();
 app.MapNotificationEndpoints();
 app.MapMemoryEndpoints();
 app.MapShoppingEndpoints();
+app.MapHouseholdEndpoints();
 app.MapCalendarEndpoints();
 app.MapHookEndpoints();
 app.MapMcpEndpoints();

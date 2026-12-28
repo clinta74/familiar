@@ -56,6 +56,18 @@ public sealed class AccountChannel(string epoch)
     private readonly List<Channel<ServerSentEvent>> _subscribers = [];
     private long _sequence;
 
+    /// <summary>Whether anything has the conversation open: a tab, the app, a speaker.</summary>
+    public bool Listening
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _subscribers.Count > 0;
+            }
+        }
+    }
+
     /// <summary>Serialises turn starts and interrupts for this account.</summary>
     internal SemaphoreSlim TurnGate { get; } = new(1, 1);
 

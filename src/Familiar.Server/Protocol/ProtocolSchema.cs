@@ -107,6 +107,12 @@ public static class ProtocolCatalog
         typeof(Shopping.ShoppingItemRequest),
         typeof(Shopping.ShoppingTickRequest),
 
+        // The household.
+        typeof(Households.HouseholdView),
+        typeof(Households.CreateHouseholdRequest),
+        typeof(Households.HouseholdNameRequest),
+        typeof(Households.HouseholdInviteRequest),
+
         // Timers, reminders and notifications.
         typeof(JobView),
         typeof(NotificationView),

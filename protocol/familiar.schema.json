@@ -470,6 +470,29 @@
         "approve"
       ]
     },
+    "CreateHouseholdRequest": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "description": "What the household's called.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "yourName": {
+          "description": "What it calls the person making it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "yourName"
+      ]
+    },
     "CreateInviteRequest": {
       "type": "object",
       "properties": {
@@ -1060,6 +1083,195 @@
         "name",
         "createdAt",
         "lastUsedAt"
+      ]
+    },
+    "HouseholdDetailView": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "The household.",
+          "type": "string",
+          "format": "uuid"
+        },
+        "name": {
+          "description": "What it's called.",
+          "type": "string"
+        },
+        "members": {
+          "description": "Who's in it, longest first.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/HouseholdMemberView"
+          }
+        },
+        "invited": {
+          "description": "Who's been asked and hasn't answered.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/HouseholdInvitedView"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "members",
+        "invited"
+      ]
+    },
+    "HouseholdInvitationView": {
+      "description": "An invitation to join a household, as the person asked sees it.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "Answer with this.",
+          "type": "string",
+          "format": "uuid"
+        },
+        "household": {
+          "description": "What it's called.",
+          "type": "string"
+        },
+        "invitedBy": {
+          "description": "Who asked.",
+          "type": "string"
+        },
+        "createdAt": {
+          "description": "When.",
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "household",
+        "invitedBy",
+        "createdAt"
+      ]
+    },
+    "HouseholdInviteRequest": {
+      "type": "object",
+      "properties": {
+        "username": {
+          "description": "Whose account to ask.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "username"
+      ]
+    },
+    "HouseholdInvitedView": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "The invitation.",
+          "type": "string",
+          "format": "uuid"
+        },
+        "username": {
+          "description": "Who was asked.",
+          "type": "string"
+        },
+        "invitedBy": {
+          "description": "Who asked them.",
+          "type": "string"
+        },
+        "createdAt": {
+          "description": "When.",
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "username",
+        "invitedBy",
+        "createdAt"
+      ]
+    },
+    "HouseholdMemberView": {
+      "type": "object",
+      "properties": {
+        "accountId": {
+          "description": "Who.",
+          "type": "string",
+          "format": "uuid"
+        },
+        "name": {
+          "description": "What the household calls them.",
+          "type": "string"
+        },
+        "joinedAt": {
+          "description": "When they joined.",
+          "type": "string",
+          "format": "date-time"
+        },
+        "you": {
+          "description": "It's the person asking.",
+          "type": "boolean"
+        },
+        "canRemove": {
+          "description": "The person asking can take them out of it (themselves, or anyone if they've been in it longest).",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "accountId",
+        "name",
+        "joinedAt",
+        "you",
+        "canRemove"
+      ]
+    },
+    "HouseholdNameRequest": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "description": "The new name.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name"
+      ]
+    },
+    "HouseholdView": {
+      "type": "object",
+      "properties": {
+        "household": {
+          "description": "The one they're in, if any.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/HouseholdDetailView"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "invitations": {
+          "description": "The ones they've been asked to join.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/HouseholdInvitationView"
+          }
+        },
+        "suggestedName": {
+          "description": "What to call them in one, to start from: their nickname, or their username.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "household",
+        "invitations",
+        "suggestedName"
       ]
     },
     "ImageView": {

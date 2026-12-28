@@ -140,6 +140,14 @@ data class ConfirmRequest(
 )
 
 @Serializable
+data class CreateHouseholdRequest(
+    /** What the household's called. */
+    val name: String? = null,
+    /** What it calls the person making it. */
+    val yourName: String? = null,
+)
+
+@Serializable
 data class CreateInviteRequest(
     /** Who it's for; optional, up to 80 characters. */
     val note: String? = null,
@@ -343,6 +351,82 @@ data class HookTokenView(
     val name: String,
     val createdAt: String,
     val lastUsedAt: String? = null,
+)
+
+@Serializable
+data class HouseholdDetailView(
+    /** The household. */
+    val id: String,
+    /** What it's called. */
+    val name: String,
+    /** Who's in it, longest first. */
+    val members: List<HouseholdMemberView>,
+    /** Who's been asked and hasn't answered. */
+    val invited: List<HouseholdInvitedView>,
+)
+
+/** An invitation to join a household, as the person asked sees it. */
+@Serializable
+data class HouseholdInvitationView(
+    /** Answer with this. */
+    val id: String,
+    /** What it's called. */
+    val household: String,
+    /** Who asked. */
+    val invitedBy: String,
+    /** When. */
+    val createdAt: String,
+)
+
+@Serializable
+data class HouseholdInviteRequest(
+    /** Whose account to ask. */
+    val username: String? = null,
+)
+
+@Serializable
+data class HouseholdInvitedView(
+    /** The invitation. */
+    val id: String,
+    /** Who was asked. */
+    val username: String,
+    /** Who asked them. */
+    val invitedBy: String,
+    /** When. */
+    val createdAt: String,
+)
+
+@Serializable
+data class HouseholdMemberView(
+    /** Who. */
+    val accountId: String,
+    /** What the household calls them. */
+    val name: String,
+    /** When they joined. */
+    val joinedAt: String,
+    /** It's the person asking. */
+    val you: Boolean,
+    /**
+     * The person asking can take them out of it (themselves, or anyone if they've been in it
+     * longest).
+     */
+    val canRemove: Boolean,
+)
+
+@Serializable
+data class HouseholdNameRequest(
+    /** The new name. */
+    val name: String? = null,
+)
+
+@Serializable
+data class HouseholdView(
+    /** The one they're in, if any. */
+    val household: HouseholdDetailView? = null,
+    /** The ones they've been asked to join. */
+    val invitations: List<HouseholdInvitationView>,
+    /** What to call them in one, to start from: their nickname, or their username. */
+    val suggestedName: String,
 )
 
 /** A picture as uploaded: its id for the message to name, and its size. */

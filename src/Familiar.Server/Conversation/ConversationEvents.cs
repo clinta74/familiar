@@ -146,7 +146,11 @@ public static class NotifyKinds
 /// <param name="Gesture">A gesture to go with it, if any.</param>
 /// <param name="Notify">The notify event that goes first.</param>
 public sealed record Announcement(
-    Guid AccountId, string Text, Emotion Emotion, double Intensity, Gesture? Gesture, NotifyEvent Notify);
+    Guid AccountId, string Text, Emotion Emotion, double Intensity, Gesture? Gesture, NotifyEvent Notify)
+{
+    /// <summary>The id its message in the conversation gets, for one that has to be found again; otherwise a new one.</summary>
+    public Guid? ReplyId { get; init; }
+}
 
 /// <summary>A stored message, as both the history endpoint and the <c>message</c> event show it.</summary>
 public sealed record MessageView(

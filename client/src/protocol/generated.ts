@@ -116,6 +116,13 @@ export interface ConfirmRequest {
   approve: boolean;
 }
 
+export interface CreateHouseholdRequest {
+  /** What the household's called. */
+  name: string | null;
+  /** What it calls the person making it. */
+  yourName: string | null;
+}
+
 export interface CreateInviteRequest {
   /** Who it's for; optional, up to 80 characters. */
   note: string | null;
@@ -278,6 +285,75 @@ export interface HookTokenView {
   name: string;
   createdAt: string;
   lastUsedAt: string | null;
+}
+
+export interface HouseholdDetailView {
+  /** The household. */
+  id: string;
+  /** What it's called. */
+  name: string;
+  /** Who's in it, longest first. */
+  members: HouseholdMemberView[];
+  /** Who's been asked and hasn't answered. */
+  invited: HouseholdInvitedView[];
+}
+
+/** An invitation to join a household, as the person asked sees it. */
+export interface HouseholdInvitationView {
+  /** Answer with this. */
+  id: string;
+  /** What it's called. */
+  household: string;
+  /** Who asked. */
+  invitedBy: string;
+  /** When. */
+  createdAt: string;
+}
+
+export interface HouseholdInviteRequest {
+  /** Whose account to ask. */
+  username: string | null;
+}
+
+export interface HouseholdInvitedView {
+  /** The invitation. */
+  id: string;
+  /** Who was asked. */
+  username: string;
+  /** Who asked them. */
+  invitedBy: string;
+  /** When. */
+  createdAt: string;
+}
+
+export interface HouseholdMemberView {
+  /** Who. */
+  accountId: string;
+  /** What the household calls them. */
+  name: string;
+  /** When they joined. */
+  joinedAt: string;
+  /** It's the person asking. */
+  you: boolean;
+  /**
+   * The person asking can take them out of it (themselves, or anyone if they've been in it
+   * longest).
+   */
+  canRemove: boolean;
+}
+
+export interface HouseholdNameRequest {
+  /** The new name. */
+  name: string | null;
+}
+
+export interface HouseholdView {
+  /** The one they're in, if any. */
+  household: HouseholdDetailView | null;
+  /** The ones they've been asked to join. */
+  invitations: HouseholdInvitationView[];
+  /** What to call them in one, to start from: their nickname, or their username. */
+  suggestedName: string;
 }
 
 /** A picture as uploaded: its id for the message to name, and its size. */

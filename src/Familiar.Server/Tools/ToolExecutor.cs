@@ -99,6 +99,7 @@ public sealed partial class ToolExecutor(
     Hooks.McpTools mcp,
     Home.HomeAssistant home,
     Devices.DeviceTools devices,
+    Households.HouseholdStore households,
     TimeProvider clock,
     ILogger<ToolExecutor> logger) : IToolExecutor
 {
@@ -111,11 +112,13 @@ public sealed partial class ToolExecutor(
     /// question was about - "what's the weather? … set a timer" asked - and the user chose not to be
     /// asked. A text is still read back and needs their own yes before the phone sends it itself
     /// (item 39); letting someone in is <see cref="ToolRisk.WriteExternal"/> and always asks.
+    /// So does a message to someone they live with, which can't go anywhere else: answering one
+    /// ("tell Sam I'm coming") would otherwise always ask, its words being someone else's.
     /// Remembering and forgetting still ask: words planted there would stay for good.
     /// </summary>
     public static readonly IReadOnlySet<string> GoAheadAfterOutsideText = new HashSet<string>(StringComparer.Ordinal)
     {
-        "set_timer", "create_reminder", "cancel_scheduled", "create_event", "send_text", "home",
+        "set_timer", "create_reminder", "cancel_scheduled", "create_event", "send_text", "home", Households.MessageHouseholdTool.Name,
     };
 
     /// <summary>At most this many look-ups a reply: enough to answer, not enough to go wandering.</summary>
@@ -127,7 +130,7 @@ public sealed partial class ToolExecutor(
     /// <summary>
     /// The built-in tools - the look-ups only for a user who's turned them on, the phone's only while
     /// a phone that can do them is connected (or a browser can say where it is, with look-ups on) -
-    /// then their Home Assistant and MCP tools.
+    /// then their household's, Home Assistant and MCP tools.
     /// </summary>
     public async Task<IReadOnlyList<ToolDefinition>> DefinitionsAsync(ToolContext context, CancellationToken ct) =>
     [
@@ -135,16 +138,17 @@ public sealed partial class ToolExecutor(
             .Where(t => t.Definition.Risk != ToolRisk.LookUp || context.LookUps)
             .Where(t => t is not Devices.IPhoneTool phone || devices.Find(context.AccountId, phone.Capability, context.From, browsers: context.LookUps) is not null)
             .Select(t => t.Definition),
+        .. (await Households.MessageHouseholdTool.ForAsync(households, context.AccountId, ct)).Select(t => t.Definition),
         .. (await home.ToolsForAsync(context.AccountId, ct)).Select(t => t.Definition),
         .. (await mcp.OfferedAsync(context.AccountId, context.Asked, ct)).Select(t => t.Definition),
     ];
 
     /// <summary>
-    /// The tools that come from what the account has connected: Home Assistant, and every MCP tool
+    /// The tools that come from what the account has: others in its household, Home Assistant, and every MCP tool
     /// switched on (not only this turn's offer, which is chosen by what was asked).
     /// </summary>
     private async Task<IReadOnlyList<ITool>> AccountToolsAsync(Guid accountId, CancellationToken ct) =>
-        [.. await home.ToolsForAsync(accountId, ct), .. await mcp.EnabledAsync(accountId, ct)];
+        [.. await Households.MessageHouseholdTool.ForAsync(households, accountId, ct), .. await home.ToolsForAsync(accountId, ct), .. await mcp.EnabledAsync(accountId, ct)];
 
     public async Task<ToolResult> ExecuteAsync(ToolCall call, ToolContext context, CancellationToken ct)
     {

@@ -201,4 +201,7 @@ internal static partial class ServerLog
 
     [LoggerMessage(28, LogLevel.Warning, "{Admin} deleted account {Username} and everything in it")]
     public static partial void AdminDeletedUser(this ILogger logger, string admin, string username);
+
+    [LoggerMessage(124, LogLevel.Error, "Couldn't pass on a household message; it's tried again")]
+    public static partial void HouseholdDeliveryFailed(this ILogger logger, Exception exception);
 }

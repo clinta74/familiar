@@ -275,7 +275,7 @@ public sealed class ConversationTurns(
 
     private async Task SayAsync(AccountChannel channel, Announcement announcement, CancellationToken ct)
     {
-        var replyId = Guid.CreateVersion7();
+        var replyId = announcement.ReplyId ?? Guid.CreateVersion7();
         VoicePipeline? voice = null;
         await using var scope = scopes.CreateAsyncScope();
         var (accountId, text, emotion, intensity, gesture, notify) = announcement;

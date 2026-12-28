@@ -3,6 +3,7 @@ using Familiar.Domain.Calendars;
 using Familiar.Domain.Conversations;
 using Familiar.Domain.Familiars;
 using Familiar.Domain.Hooks;
+using Familiar.Domain.Households;
 using Familiar.Domain.Memories;
 using Familiar.Domain.Notifications;
 using Familiar.Domain.Scheduling;
@@ -54,6 +55,14 @@ public sealed class FamiliarDbContext(DbContextOptions<FamiliarDbContext> option
     public DbSet<McpServer> McpServers => Set<McpServer>();
 
     public DbSet<HomeAssistantLink> HomeAssistantLinks => Set<HomeAssistantLink>();
+
+    public DbSet<Household> Households => Set<Household>();
+
+    public DbSet<HouseholdMember> HouseholdMembers => Set<HouseholdMember>();
+
+    public DbSet<HouseholdInvitation> HouseholdInvitations => Set<HouseholdInvitation>();
+
+    public DbSet<HouseholdMessage> HouseholdMessages => Set<HouseholdMessage>();
 
     public DbSet<CalendarSource> CalendarSources => Set<CalendarSource>();
 

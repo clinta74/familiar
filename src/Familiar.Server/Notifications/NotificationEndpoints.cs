@@ -140,7 +140,7 @@ public static class NotificationEndpoints
     /// <summary>What the service worker shows when a push arrives (the push itself says nothing).</summary>
     private static async Task<IReadOnlyList<NotificationView>> RecentAsync(
         HttpContext http, SchedulerStore store, Conversation.ConversationStore conversations, RecentAnnouncements announcements,
-        TimeProvider clock, CancellationToken ct)
+        Households.HouseholdStore households, TimeProvider clock, CancellationToken ct)
     {
         var accountId = http.User.AccountId()!.Value;
         var fired = await store.FiredSinceAsync(accountId, clock.GetUtcNow() - RecentWindow, ct);
@@ -153,7 +153,10 @@ public static class NotificationEndpoints
             Spoken.Announcement(job, job.FiredAt ?? job.DueAt),
             job.FiredAt ?? job.DueAt));
 
-        return [.. jobs.Concat(announcements.For(accountId)).OrderBy(n => n.At)];
+        var messages = (await households.ToNotifyAsync(accountId, RecentWindow, ct))
+            .Select(m => new NotificationView(m.Id, Conversation.NotifyKinds.Announcement, $"{name}: from {m.From}", m.Text, m.SentAt));
+
+        return [.. jobs.Concat(announcements.For(accountId)).Concat(messages).OrderBy(n => n.At)];
     }
 
     private static string? Truncate(string? value, int max) => value is null || value.Length <= max ? value : null;

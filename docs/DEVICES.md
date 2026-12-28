@@ -54,7 +54,8 @@ Home Assistant as of 2026.12, from its docs.
 | Who's speaking | **"Home Assistant can't tell who is speaking"** | Phase 5, as a hint and never as a key |
 | Weather, look-ups, sums, holidays, shopping list | Some, through integrations or an AI agent | Yes, already built |
 | Personal calendar, reminders to a phone | Not per person | Yes on phones; from a speaker in phase 5, for people who opt in |
-| Messages between people, a family calendar | Broadcasts to rooms | Phase 1 |
+| Messages between people | Broadcasts to rooms | Yes |
+| A family calendar | Not compared | Phase 1 |
 | Timers | Yes, with a timer list on the dashboard | Yes, and they'll ring where they were set (phase 4) |
 | Announcements, by room | Yes | Spoken now; by room in phase 4 |
 | A character: name, voice, personality | Choice of voice; a prompt if using an AI agent | Yes, and a face on a tablet or small screen (phase 6) |
@@ -88,10 +89,16 @@ announcements.
 
 ## 5. Server changes
 
-**A household.** An account of a second kind, with no password: it can't sign in. People join it from
-their own accounts, and some of them manage it. It has what any account
-has: a familiar, voice, home place, Home Assistant link, shopping list, timers and memories. There
-can be more than one, so a child's room can have look-ups off and a different character.
+**A household - started (2026-12-28).** The people who live together, each with an account of their own.
+On the website, under Settings > Household: anyone starts one, and anyone in it asks others to join by
+username. They say yes in their own Settings; nobody is put in one. An account is in one at a time.
+Whoever has been in it longest can take someone out.
+
+**An account for the household itself - later, with speakers.** One of a second kind, with no password:
+it can't sign in. It has what any account has: a familiar, voice, home place, Home Assistant link,
+shopping list, timers and memories. There can be more than one, so a child's room can have look-ups off
+and a different character. Until then, a speaker's own account can join the household like a person's,
+under the room's name.
 
 **Room devices.** A new table beside `AccessToken`: account, name, room (matched to Home Assistant's
 areas), volume, quiet hours, what it may do, last seen. A page in Settings
@@ -100,13 +107,18 @@ a password.
 
 **Between its people**, from phones as well as speakers:
 
-- **Messages:** "tell Sam dinner's ready" notifies Sam's phone, and Sam's familiar says it if the app is
-  open. From a speaker it's from "someone in the kitchen" until voices are recognised (phase 5).
-- **A family calendar** everyone sees and adds to. People's own calendars stay theirs.
-- **Reminders** for one person or for everyone, and one shopping list.
+- **Messages - built.** "Tell Sam dinner's ready", or "tell everyone": their familiar says "Message from
+  Alex: dinner's ready" wherever they have Familiar open, and their phone or browser shows it if not. It
+  waits for a reply in progress, is kept through a restart, and is in their conversation afterwards.
+  A phone that's been off still shows it, up to two days late. From a speaker it's from the room ("Kitchen")
+  until voices are recognised (phase 5).
+- **A family calendar** everyone sees and adds to. People's own calendars stay theirs. Next.
+- **Reminders** for one person or for everyone, and one shopping list. After that.
 
 What someone else wrote is outside text to the familiar it's delivered to, like a look-up's: said word
-for word, and never an instruction.
+for word, and never an instruction. For the next two replies, remembering, the shopping list and the like
+ask first. Answering ("tell Sam I'm coming") doesn't, since a message only goes to people in the
+household. Nothing in a message is remembered as a fact about the person it was sent to.
 
 **A conversation per device: the biggest change.** Today an account has one conversation and one
 turn at a time, and a new message interrupts the reply in progress. With two speakers on one
@@ -148,7 +160,7 @@ haven't agreed to be remembered; "remember that the bins go out on Tuesday" stil
 | Phase | What | Done when |
 |---|---|---|
 | **0. Prove it** - under way | The speaker program, on the Pi 2B (`pi-familiar`): first with a USB headset, then a room microphone | It answers in the familiar's voice, and there are numbers for: time to first words, words heard right at 1, 3 and 5 m, false wake-ups in a day, the GPU memory a better speech-to-text model needs |
-| **1. Households** | Joining one; messages, the family calendar, shared reminders and list | Used between two phones. Needs no speaker, so it can go before phase 0 is finished |
+| **1. Households** - messages built | Joining one; messages, the family calendar, shared reminders and list | Used between two phones. Needs no speaker, so it can go before phase 0 is finished |
 | **2. Speakers on the server** | Room devices, a conversation per device, the limits in §5, the Settings page | Two speakers hold two conversations at once, and phones work as before |
 | **3. One box** | A Zero 2 W, microphone and speaker in one case | The kitchen speaker is in daily use for a week |
 | **4. Behaving like part of the house** | "The light" means this room's; timers ring where they were set; announcements to a room or everywhere; quiet hours; plain commands tried on Assist before the model | "Lights off" feels as quick as Home Assistant's |

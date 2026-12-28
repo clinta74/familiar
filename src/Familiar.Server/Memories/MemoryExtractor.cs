@@ -156,7 +156,7 @@ public sealed partial class MemoryExtractor(
         }
 
         var stored = 0;
-        var read = await WithoutContactLookupsAsync(messages, ct);
+        var read = await WithoutContactLookupsAsync(await WithoutHouseholdMessagesAsync(messages, ct), ct);
 
         // Nothing to learn from a stretch where the user said nothing (announcements, greetings).
         if (read.Any(m => m.Role == MessageRole.User))
@@ -185,6 +185,18 @@ public sealed partial class MemoryExtractor(
 
         await MarkAsync(conversation.Id, messages[^1].CreatedAt, ct);
         return stored;
+    }
+
+    /// <summary>
+    /// The messages without the ones the familiar passed on from someone in the household (BACKLOG
+    /// item 46): "Message from Sam: I'm off to the dentist" is about Sam, not about them.
+    /// </summary>
+    private async Task<List<Message>> WithoutHouseholdMessagesAsync(List<Message> messages, CancellationToken ct)
+    {
+        var ids = messages.Select(m => m.Id).ToList();
+        await using var context = await db.CreateDbContextAsync(ct);
+        var passedOn = await context.HouseholdMessages.Where(m => ids.Contains(m.Id)).Select(m => m.Id).ToListAsync(ct);
+        return passedOn.Count == 0 ? messages : [.. messages.Where(m => !passedOn.Contains(m.Id))];
     }
 
     /// <summary>

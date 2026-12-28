@@ -68,7 +68,8 @@ public sealed class ConversationStore(IDbContextFactory<FamiliarDbContext> facto
 
     /// <summary>
     /// What the tools found for <paramref name="history"/>'s replies, by reply id (<see cref="ToolNotes"/>),
-    /// and whether a look-up's result is among them.
+    /// and whether anyone else's words are among them: a look-up's result, or a message from someone
+    /// in the household, which counts for as many replies.
     /// </summary>
     public async Task<(IReadOnlyDictionary<Guid, string> Notes, bool Outside)> ToolNotesAsync(
         Guid accountId, IReadOnlyList<Message> history, CancellationToken ct)
@@ -87,7 +88,9 @@ public sealed class ConversationStore(IDbContextFactory<FamiliarDbContext> facto
                 && t.Outcome == Domain.Tools.ToolOutcome.Succeeded
                 && (t.Risk == Domain.Tools.ToolRisk.Read || t.Risk == Domain.Tools.ToolRisk.LookUp))
             .ToListAsync(ct);
-        return ToolNotes.For(history, runs);
+        var (notes, outside) = ToolNotes.For(history, runs);
+        var latest = replies.TakeLast(ToolNotes.OutsideReplies).ToList();
+        return (notes, outside || await db.HouseholdMessages.AnyAsync(m => m.ToAccountId == accountId && latest.Contains(m.Id), ct));
     }
 
     /// <summary>
