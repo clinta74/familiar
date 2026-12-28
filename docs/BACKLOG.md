@@ -97,12 +97,12 @@ The avatar draws at full rate all the time. When nothing's moving - no speech, n
 breathing and blinks - 30 fps (or less) would do, and save battery in long hands-free sessions with
 the screen on (item 8 measured the 3D cost on the Fold).
 
-### 46. Room devices — proposed (asked 2026-12-28), not agreed yet
+### 46. Room devices and households — started (2026-12-28)
 
-Talking to the familiar from a speaker in a room, like Home Assistant's Voice PE but with Familiar's
-model behind it: speakers and their rooms on the server, and a "home" account they belong to. The
-plan, how it compares with Home Assistant's own voice control, and the decisions it needs first:
-[DEVICES.md](DEVICES.md).
+Talking to the familiar from a speaker in a room, on a Raspberry Pi; and a household the people here
+join, with messages between them, a family calendar and shared reminders. The plan, and how it compares
+with Home Assistant's own voice control: [DEVICES.md](DEVICES.md). The first version of the speaker
+program is in [speaker/](../speaker/README.md), waiting for hardware to run on.
 
 ## Voice and sound
 

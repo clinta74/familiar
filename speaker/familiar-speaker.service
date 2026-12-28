@@ -1,0 +1,12 @@
+[Unit]
+Description=Familiar room speaker
+Wants=network-online.target
+After=network-online.target sound.target
+
+[Service]
+ExecStart=%h/familiar-speaker/bin/familiar-speaker run
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "familiar-speaker"
+version = "0.1.0"
+description = "Talk to a Familiar from a room: a Raspberry Pi with a microphone and a speaker."
+requires-python = ">=3.11"
+# Only on the device: the tests need neither. Both run on the Pi itself; nothing goes to a cloud.
+dependencies = [
+  "pymicro-wakeword>=2.5,<3",
+  "pysilero-vad>=3.4,<4",
+]
+
+[project.scripts]
+familiar-speaker = "familiar_speaker.__main__:main"
+
+[tool.setuptools]
+packages = ["familiar_speaker"]

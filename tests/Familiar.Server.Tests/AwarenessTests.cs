@@ -325,6 +325,24 @@ public sealed class AwarenessTests(PostgresFixture postgres)
     }
 
     [Fact]
+    public async Task A_speaker_plugged_in_is_not_greeted()
+    {
+        // docs/DEVICES.md: it asks for no greeting, and the next phone or browser still gets its own.
+        await using var app = new FamiliarAppFactory(await postgres.CreateDatabaseAsync(), new Dictionary<string, string> { ["Awareness:Greet"] = "true" });
+        app.Llm.Fragments = ["[joy:0.7] Hi!"];
+        var client = await SignedInAsync(app, "speaker");
+
+        await using (var speaker = await SseClient.ConnectAsync(client, timeZone: "America/Chicago", greet: false))
+        {
+            await speaker.ReadUntilAsync(EventTypes.Ready);
+            await Assert.ThrowsAnyAsync<Exception>(() => speaker.ReadUntilAsync(EventTypes.ReplyStart, TimeSpan.FromSeconds(1)));
+        }
+
+        await using var browser = await SseClient.ConnectAsync(client, timeZone: "America/Chicago");
+        Assert.Equal("Hi!", (await browser.ReadUntilAsync(EventTypes.ReplyEnd))[^1].Payload<ReplyEndEvent>().Text);
+    }
+
+    [Fact]
     public async Task The_phone_app_back_in_front_is_greeted_on_its_reconnect()
     {
         // The app stays running in the background (push), so coming back is a reconnect, which is

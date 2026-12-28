@@ -1,0 +1,33 @@
+name: Speaker
+
+# The room speaker's tests (speaker/, docs/DEVICES.md). There's no image or package: it's copied to a Pi.
+on:
+  push:
+    branches: [main]
+    paths:
+      - speaker/**
+      - .github/workflows/speaker.yml
+  pull_request:
+    branches: [main]
+    paths:
+      - speaker/**
+      - .github/workflows/speaker.yml
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        # What Raspberry Pi OS ships: Bookworm, then Trixie.
+        python: ["3.11", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m unittest -v
+        working-directory: speaker

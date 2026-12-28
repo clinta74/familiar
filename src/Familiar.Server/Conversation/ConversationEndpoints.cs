@@ -76,6 +76,7 @@ public static class ConversationEndpoints
         bool? speak,
         string? capabilities,
         bool? back,
+        bool? greet,
         CancellationToken ct)
     {
         var accountId = http.User.AccountId()!.Value;
@@ -142,8 +143,9 @@ public static class ConversationEndpoints
             // phone app back in front (`back`) - it stays running in the background now (push), so it
             // comes back on a reconnect, not a fresh one; any other reconnect is the same visit. The
             // greeting itself still waits for a quiet spell (GreetingGap). Its events arrive on this
-            // stream like any other.
-            if ((string.IsNullOrEmpty(lastEventId) || back == true) && model.Result)
+            // stream like any other. A speaker in a room asks for none (`greet=false`, docs/DEVICES.md):
+            // it connecting is it being plugged in, not somebody coming back.
+            if (greet != false && (string.IsNullOrEmpty(lastEventId) || back == true) && model.Result)
             {
                 _ = turns.GreetAsync(accountId, Zone(timeZone), speak ?? false, CancellationToken.None);
             }
