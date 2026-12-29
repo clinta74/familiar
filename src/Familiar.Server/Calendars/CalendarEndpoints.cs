@@ -8,11 +8,22 @@ namespace Familiar.Server.Calendars;
 public sealed record CalendarView(Guid Id, CalendarKind Kind, string Name, DateTimeOffset? LastSyncedAt, string? LastError)
 {
     public static CalendarView From(CalendarSource s) => new(s.Id, s.Kind, s.Name, s.LastSyncedAt, s.LastError);
+
+    public static CalendarView From(Domain.Households.Household h) => new(h.Id, CalendarKind.Household, "Family calendar", null, null);
 }
 
-public sealed record EventView(Guid Id, Guid CalendarId, string Title, string? Location, DateTimeOffset StartsAt, DateTimeOffset EndsAt, bool AllDay)
+/// <param name="Id">Delete it with this, if it's on Familiar's own calendar or the family's.</param>
+/// <param name="CalendarId">Which calendar it's on.</param>
+/// <param name="Title">What it is.</param>
+/// <param name="Location">Where, if it says.</param>
+/// <param name="StartsAt">When it starts; for an all-day event, UTC midnight of its date.</param>
+/// <param name="EndsAt">When it ends.</param>
+/// <param name="AllDay">A whole-day event.</param>
+/// <param name="AddedBy">Who put it on the family calendar; null for any other.</param>
+public sealed record EventView(
+    Guid Id, Guid CalendarId, string Title, string? Location, DateTimeOffset StartsAt, DateTimeOffset EndsAt, bool AllDay, string? AddedBy = null)
 {
-    public static EventView From(CalendarEvent e) => new(e.Id, e.SourceId, e.Title, e.Location, e.StartsAt, e.EndsAt, e.AllDay);
+    public static EventView From(CalendarEvent e) => new(e.Id, e.SourceId, e.Title, e.Location, e.StartsAt, e.EndsAt, e.AllDay, e.Shared?.AddedBy);
 }
 
 /// <param name="Name">What to call it.</param>
@@ -42,7 +53,13 @@ public static class CalendarEndpoints
         {
             var accountId = http.User.AccountId()!.Value;
             await store.LocalAsync(accountId, ct);
-            return (await store.SourcesAsync(accountId, ct)).Select(CalendarView.From).ToList();
+            var calendars = (await store.SourcesAsync(accountId, ct)).Select(CalendarView.From).ToList();
+            if (await store.FamilyAsync(accountId, ct) is { } household)
+            {
+                calendars.Insert(1, CalendarView.From(household));
+            }
+
+            return calendars;
         });
 
         group.MapPost("/", AddFeedAsync);
@@ -72,7 +89,7 @@ public static class CalendarEndpoints
         });
 
         group.MapDelete("/events/{id:guid}", async (Guid id, HttpContext http, CalendarStore store, CancellationToken ct) =>
-            await store.DeleteLocalEventAsync(http.User.AccountId()!.Value, id, ct) ? Results.NoContent() : Results.NotFound());
+            await store.DeleteEventAsync(http.User.AccountId()!.Value, id, ct) ? Results.NoContent() : Results.NotFound());
     }
 
     /// <summary>

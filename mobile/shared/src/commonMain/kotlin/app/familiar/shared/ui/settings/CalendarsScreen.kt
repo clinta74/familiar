@@ -27,7 +27,8 @@ import kotlinx.coroutines.launch
 /**
  * The calendars the familiar can see (PLAN.md §6.4): its own, which it can write to; the phone's,
  * when the app is allowed to read it; and subscribed feeds - the "secret iCal address" Google,
- * Outlook and iCloud all offer - which it only reads.
+ * Outlook and iCloud all offer - which it only reads. Someone in a household has the family calendar
+ * too, which any of them can add to and take from.
  */
 @Composable
 fun CalendarsScreen(session: FamiliarSession, onBack: () -> Unit) {
@@ -69,6 +70,10 @@ fun CalendarsScreen(session: FamiliarSession, onBack: () -> Unit) {
                     val synced = calendar.lastSyncedAt?.let { formatInstant(it) } ?: "never"
                     when (calendar.kind) {
                         CalendarKind.LOCAL -> ItemRow("Familiar", "Its own calendar: new events go here when your phone isn't connected.")
+                        CalendarKind.HOUSEHOLD -> ItemRow(
+                            calendar.name,
+                            "Everyone in your household sees it and can add to it. Say \"put the school play on the family calendar, Friday at six\".",
+                        )
                         CalendarKind.DEVICE -> ItemRow(
                             "${calendar.name}'s calendars",
                             "Every calendar on the phone, from the Familiar app · updated $synced. New events go here while the app is open.",
@@ -121,9 +126,9 @@ fun CalendarsScreen(session: FamiliarSession, onBack: () -> Unit) {
                     if (index > 0) Divider()
                     val calendar = byId[event.calendarId]
                     val whenText = if (event.allDay) "${formatInstant(event.startsAt, withTime = false, utc = true)}, all day" else formatInstant(event.startsAt)
-                    val where = listOfNotNull(event.location, calendar?.takeIf { it.kind != CalendarKind.LOCAL }?.name)
+                    val where = listOfNotNull(event.location, calendar?.takeIf { it.kind != CalendarKind.LOCAL }?.name, event.addedBy?.let { "added by $it" })
                     ItemRow(event.title, (listOf(whenText) + where).joinToString(" · ")) {
-                        if (calendar?.kind == CalendarKind.LOCAL) {
+                        if (calendar?.kind == CalendarKind.LOCAL || calendar?.kind == CalendarKind.HOUSEHOLD) {
                             TextButton(onClick = { act("Couldn't delete it.") { session.api.deleteEvent(event.id) } }) { Text("Delete") }
                         }
                     }

@@ -12,7 +12,7 @@ public sealed class ListEventsTool(CalendarStore store) : ITool
 {
     public ToolDefinition Definition { get; } = new(
         "list_events",
-        "Look at the user's calendar. Without a date, shows what's coming up today and tomorrow.",
+        "Look at the user's calendar. Without a date, shows what's coming up today and tomorrow. To find when something is (\"when's the dentist?\"), look 14 days ahead.",
         ToolSchema.Object(
             ("date", ToolSchema.String("The first day to look at: \"today\", \"tomorrow\", a weekday like \"Tuesday\", or \"YYYY-MM-DD\". Optional.")),
             ("days", ToolSchema.Integer("How many days to look at, 1 to 14. Optional."))),
@@ -44,8 +44,15 @@ public sealed class ListEventsTool(CalendarStore store) : ITool
         var events = await store.BetweenAsync(context.AccountId, from, to, ct);
         var list = new JsonArray([.. events.Take(30).Select(e => (JsonNode)Describe(e, context))]);
 
+        // Without this, someone else's dentist on the family calendar was told to the user as theirs.
+        var note = events.Count == 0
+            ? "Nothing on the calendar then. It may be on another day: look 14 days ahead before saying it isn't there."
+            : events.Select(e => e.Shared).FirstOrDefault(s => s is not null) is { } shared
+                ? $"The family calendar is everyone's in the household, where the user is called {shared.Viewer}. A title that starts with someone else's name is that person's, not the user's: say whose it is."
+                : null;
+
         return ToolResult.Success(
-            new JsonObject { ["ok"] = true, ["events"] = list, ["note"] = events.Count == 0 ? "Nothing on the calendar then." : null },
+            new JsonObject { ["ok"] = true, ["events"] = list, ["note"] = note },
             events.Count switch
             {
                 0 => "Calendar: nothing",
@@ -62,6 +69,12 @@ public sealed class ListEventsTool(CalendarStore store) : ITool
             json["where"] = location;
         }
 
+        if (e.Shared is { } shared)
+        {
+            json["calendar"] = "the family calendar";
+            json["added_by"] = shared.ByThem ? "the user" : shared.AddedBy;
+        }
+
         return json;
     }
 }
@@ -69,25 +82,58 @@ public sealed class ListEventsTool(CalendarStore store) : ITool
 /// <summary>
 /// create_event: puts something on the user's calendar - the phone's own calendar (and so Google,
 /// Outlook, whatever it syncs) when the phone app is connected and allowed to, Familiar's own
-/// calendar otherwise.
+/// calendar otherwise. Or, for someone in a household who asks for it, on the family calendar.
 /// </summary>
 public sealed class CreateEventTool(CalendarStore store, Devices.DeviceTools devices) : ITool
 {
+    public const string Name = "create_event";
+
+    private const string Family = "family";
+
+    /// <summary>What the model puts for the time of an all-day event, told to leave it out.</summary>
+    private static readonly HashSet<string> AllDayWords = new(StringComparer.OrdinalIgnoreCase) { "", "all day", "all-day", "allday", "none", "null" };
+
+    private static readonly (string Name, JsonObject Schema)[] Parameters =
+    [
+        ("title", ToolSchema.String("What it is, e.g. \"Dentist\".")),
+        ("day", ToolSchema.String("Which day: \"today\", \"tomorrow\", a weekday like \"Tuesday\", or \"YYYY-MM-DD\".")),
+        ("time", ToolSchema.String("When it starts, \"HH:MM\" in the user's local time. Leave out for an all-day event, and if they gave no time: don't make one up.")),
+        ("duration_minutes", ToolSchema.Integer("How long it lasts. Optional; an hour if not given.")),
+    ];
+
     public ToolDefinition Definition { get; } = new(
-        "create_event",
-        "Add an event to the user's calendar.",
+        Name, "Add an event to the user's calendar.", ToolSchema.Object(["title", "day"], Copied()), ToolRisk.WriteOwn);
+
+    /// <summary>
+    /// The tool as someone in a household is offered it: with the choice of the family calendar.
+    /// </summary>
+    /// <param name="names">Everyone in it, the user first, for whose dentist it is once the others are reading it.</param>
+    public static ToolDefinition ForHousehold(IReadOnlyList<string> names) => new(
+        Name,
+        "Add an event to the user's calendar, or to the family calendar that everyone they live with sees.",
         ToolSchema.Object(["title", "day"],
-            ("title", ToolSchema.String("What it is, e.g. \"Dentist\".")),
-            ("day", ToolSchema.String("Which day: \"today\", \"tomorrow\", a weekday like \"Tuesday\", or \"YYYY-MM-DD\".")),
-            ("time", ToolSchema.String("When it starts, \"HH:MM\" in the user's local time. Leave out for an all-day event.")),
-            ("duration_minutes", ToolSchema.Integer("How long it lasts. Optional; an hour if not given."))),
+        [
+            .. Copied(),
+            ("calendar", ToolSchema.Enum(
+                "\"family\" only if they say the family, shared, household or our calendar, or that everyone should see it; otherwise \"personal\".",
+                "personal", Family)),
+            ("whose", ToolSchema.Enum(
+                $"For the family calendar, always say whose it is. The user is {names[0]}, so \"my dentist appointment\" is \"{names[0]}\". " +
+                $"\"{Households.HouseholdStore.Everyone}\" if it's nobody's in particular, like a visit or bin day.",
+                [.. names, Households.HouseholdStore.Everyone])),
+        ]),
         ToolRisk.WriteOwn);
+
+    /// <summary>A schema's nodes can only be in one tool's.</summary>
+    private static (string Name, JsonObject Schema)[] Copied() => [.. Parameters.Select(p => (p.Name, p.Schema.DeepClone().AsObject()))];
+
+    private static bool ForFamily(JsonObject arguments) => string.Equals(ToolArgs.String(arguments, "calendar")?.Trim(), Family, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>For the question asked first (BACKLOG item 44): "Add "Dentist" to your calendar, Tuesday at 15:00".</summary>
     public string Describe(JsonObject arguments)
     {
         var time = ToolArgs.String(arguments, "time") is { } t ? $" at {t}" : "";
-        return $"Add \"{ToolArgs.Label(arguments, "title") ?? "an event"}\" to your calendar, {ToolArgs.String(arguments, "day") ?? "on a day"}{time}";
+        return $"Add \"{ToolArgs.Label(arguments, "title") ?? "an event"}\" to {(ForFamily(arguments) ? "the family" : "your")} calendar, {ToolArgs.String(arguments, "day") ?? "on a day"}{time}";
     }
 
     /// <remarks>
@@ -105,6 +151,11 @@ public sealed class CreateEventTool(CalendarStore store, Devices.DeviceTools dev
         // Older shape, and models that put it all in one: "Tuesday 15:00" or "2026-10-06T15:00".
         var dayText = ToolArgs.String(arguments, "day") ?? ToolArgs.String(arguments, "start");
         var timeText = ToolArgs.String(arguments, "time");
+        if (timeText is not null && AllDayWords.Contains(timeText.Trim()))
+        {
+            timeText = null;
+        }
+
         if (dayText is null)
         {
             return ToolResult.Failure("No day was given. Ask the user when it is.");
@@ -132,6 +183,15 @@ public sealed class CreateEventTool(CalendarStore store, Devices.DeviceTools dev
         }
 
         var when = Spoken.EventWhen(new CalendarEvent { Title = title, StartsAt = startsAt, EndsAt = endsAt, AllDay = allDay }, context.Zone, context.Now);
+
+        if (ForFamily(arguments))
+        {
+            return await store.AddFamilyEventAsync(context.AccountId, title, ToolArgs.String(arguments, "whose"), startsAt, endsAt, allDay, ct) is not { } added
+                ? ToolResult.Failure("They aren't in a household, so there's no family calendar. They can start one on the website, in Settings under Household.")
+                : ToolResult.Success(
+                    new JsonObject { ["ok"] = true, ["event"] = new JsonObject { ["title"] = added.Title, ["when"] = when, ["where"] = "the family calendar, which everyone in the household sees" } },
+                    $"Family calendar: {added.Title}, {when}");
+        }
 
         // The phone first: that's the calendar the user actually looks at.
         var onPhone = await devices.InvokeAsync(context.AccountId, Devices.DeviceCapabilities.CalendarWrite, "calendar.add", new JsonObject

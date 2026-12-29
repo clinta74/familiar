@@ -55,7 +55,7 @@ Home Assistant as of 2026.12, from its docs.
 | Weather, look-ups, sums, holidays, shopping list | Some, through integrations or an AI agent | Yes, already built |
 | Personal calendar, reminders to a phone | Not per person | Yes on phones; from a speaker in phase 5, for people who opt in |
 | Messages between people | Broadcasts to rooms | Yes |
-| A family calendar | Not compared | Phase 1 |
+| A family calendar | Not compared | Yes |
 | Timers | Yes, with a timer list on the dashboard | Yes, and they'll ring where they were set (phase 4) |
 | Announcements, by room | Yes | Spoken now; by room in phase 4 |
 | A character: name, voice, personality | Choice of voice; a prompt if using an AI agent | Yes, and a face on a tablet or small screen (phase 6) |
@@ -112,8 +112,13 @@ a password.
   waits for a reply in progress, is kept through a restart, and is in their conversation afterwards.
   A phone that's been off still shows it, up to two days late. From a speaker it's from the room ("Kitchen")
   until voices are recognised (phase 5).
-- **A family calendar** everyone sees and adds to. People's own calendars stay theirs. Next.
-- **Reminders** for one person or for everyone, and one shopping list. After that.
+- **A family calendar - built.** "Put the school play on the family calendar, Friday at six": everyone in the
+  household sees it, on their Calendars page and when they ask what's on, and it's in their familiar's
+  greeting. Anyone in it can take something off, on that page. It belongs to the household, so it stays when whoever added it leaves.
+  Something that's one person's has their name on it ("Alex: Dentist"), so nobody is told it's theirs.
+  Only events they ask to go there do; people's own calendars stay theirs. It's Familiar's own, so it
+  isn't in Google or a phone's calendar.
+- **Reminders** for one person or for everyone, and one shopping list. Next.
 
 What someone else wrote is outside text to the familiar it's delivered to, like a look-up's: said word
 for word, and never an instruction. For the next two replies, remembering, the shopping list and the like
@@ -160,7 +165,7 @@ haven't agreed to be remembered; "remember that the bins go out on Tuesday" stil
 | Phase | What | Done when |
 |---|---|---|
 | **0. Prove it** - under way | The speaker program, on the Pi 2B (`pi-familiar`): first with a USB headset, then a room microphone | It answers in the familiar's voice, and there are numbers for: time to first words, words heard right at 1, 3 and 5 m, false wake-ups in a day, the GPU memory a better speech-to-text model needs |
-| **1. Households** - messages built | Joining one; messages, the family calendar, shared reminders and list | Used between two phones. Needs no speaker, so it can go before phase 0 is finished |
+| **1. Households** - messages and calendar built | Joining one; messages, the family calendar, shared reminders and list | Used between two phones. Needs no speaker, so it can go before phase 0 is finished |
 | **2. Speakers on the server** | Room devices, a conversation per device, the limits in §5, the Settings page | Two speakers hold two conversations at once, and phones work as before |
 | **3. One box** | A Zero 2 W, microphone and speaker in one case | The kitchen speaker is in daily use for a week |
 | **4. Behaving like part of the house** | "The light" means this room's; timers ring where they were set; announcements to a room or everywhere; quiet hours; plain commands tried on Assist before the model | "Lights off" feels as quick as Home Assistant's |

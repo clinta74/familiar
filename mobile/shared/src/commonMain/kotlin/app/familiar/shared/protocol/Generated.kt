@@ -113,6 +113,7 @@ object CalendarKind {
     const val LOCAL = "local"
     const val ICS = "ics"
     const val DEVICE = "device"
+    const val HOUSEHOLD = "household"
 }
 
 /** A calendar as Settings shows it. Never the feed's address: that's a secret. */
@@ -244,13 +245,22 @@ data class ErrorResponse(
 
 @Serializable
 data class EventView(
+    /** Delete it with this, if it's on Familiar's own calendar or the family's. */
     val id: String,
+    /** Which calendar it's on. */
     val calendarId: String,
+    /** What it is. */
     val title: String,
+    /** Where, if it says. */
     val location: String? = null,
+    /** When it starts; for an all-day event, UTC midnight of its date. */
     val startsAt: String,
+    /** When it ends. */
     val endsAt: String,
+    /** A whole-day event. */
     val allDay: Boolean,
+    /** Who put it on the family calendar; null for any other. */
+    val addedBy: String? = null,
 )
 
 @Serializable

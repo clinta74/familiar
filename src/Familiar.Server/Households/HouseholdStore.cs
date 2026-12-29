@@ -213,6 +213,17 @@ public sealed partial class HouseholdStore(IDbContextFactory<FamiliarDbContext> 
         return true;
     }
 
+    /// <summary>Everyone's names in the account's household, their own first; none if they aren't in one.</summary>
+    public async Task<IReadOnlyList<string>> NamesAsync(Guid accountId, CancellationToken ct)
+    {
+        await using var context = await db.CreateDbContextAsync(ct);
+        return await context.HouseholdMembers
+            .Where(m => context.HouseholdMembers.Any(me => me.AccountId == accountId && me.HouseholdId == m.HouseholdId))
+            .OrderByDescending(m => m.AccountId == accountId).ThenBy(m => m.JoinedAt).ThenBy(m => m.AccountId)
+            .Select(m => m.Name)
+            .ToListAsync(ct);
+    }
+
     /// <summary>The names of the others in the account's household who can be sent something, longest in it first.</summary>
     public async Task<IReadOnlyList<string>> OthersAsync(Guid accountId, CancellationToken ct)
     {

@@ -86,7 +86,7 @@ public sealed class SituationProvider(
                 ? !e.AllDay || e.StartsAt.UtcDateTime.Date <= TimeZoneInfo.ConvertTime(now, zone).Date.AddDays(1)
                 : !e.AllDay && JustImminent(e.StartsAt, now, lastSpoke))
             .Take(3)
-            .Select(e => $"{e.Title}, {Spoken.EventWhen(e, zone, now)}")
+            .Select(e => $"{Titled(e)}, {Spoken.EventWhen(e, zone, now)}")
             .ToList();
         if (upcoming.Count > 0)
         {
@@ -102,7 +102,7 @@ public sealed class SituationProvider(
             var over = (await calendars.BetweenAsync(accountId, startOfDay, now, ct))
                 .Where(e => !e.AllDay && e.StartsAt >= startOfDay && e.EndsAt <= now)
                 .TakeLast(3)
-                .Select(e => $"{e.Title} {Spoken.When(e.StartsAt, zone, now)}")
+                .Select(e => $"{Titled(e)} {Spoken.When(e.StartsAt, zone, now)}")
                 .ToList();
             if (over.Count > 0)
             {
@@ -144,6 +144,14 @@ public sealed class SituationProvider(
 
         return new Situation(notes, memoryLines, since, soon);
     }
+
+    /// <summary>What an event is, and if someone else put it on the family calendar, that they did: "Dentist" may be theirs.</summary>
+    private static string Titled(Domain.Calendars.CalendarEvent e) => e.Shared switch
+    {
+        null => e.Title,
+        { ByThem: true } => $"{e.Title} (family calendar)",
+        var shared => $"{e.Title} (family calendar, added by {shared.AddedBy})",
+    };
 
     /// <summary>
     /// Whether something at <paramref name="at"/> has come within <see cref="Imminent"/> since they

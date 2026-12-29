@@ -121,7 +121,7 @@ const sections: Section[] = [
   { id: 'familiar', title: 'Your familiar', about: 'Its name, personality, voice, and where you live', render: () => <FamiliarSettings /> },
   { id: 'studio', title: 'Studio', about: 'How it looks', to: '/studio' },
   { id: 'memories', title: 'What it remembers', about: 'Things it has picked up about you', render: () => <MemorySettings /> },
-  { id: 'household', title: 'Household', about: 'The people you live with, for passing on messages', render: () => <HouseholdSettings /> },
+  { id: 'household', title: 'Household', about: 'The people you live with, for messages and a family calendar', render: () => <HouseholdSettings /> },
   { id: 'calendars', title: 'Calendars', about: 'The calendars it can see', render: () => <CalendarSettings /> },
   { id: 'connections', title: 'Connections', about: 'Home Assistant, webhooks and MCP tools', render: () => <ConnectionsSettings /> },
   { id: 'notifications', title: 'Notifications', about: 'Timers and reminders when this tab is closed', render: () => <NotificationSettings /> },

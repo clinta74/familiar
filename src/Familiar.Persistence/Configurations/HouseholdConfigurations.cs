@@ -1,4 +1,5 @@
 using Familiar.Domain.Accounts;
+using Familiar.Domain.Calendars;
 using Familiar.Domain.Households;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
@@ -41,6 +42,20 @@ internal sealed class HouseholdInvitationConfiguration : IEntityTypeConfiguratio
         builder.HasOne<Household>().WithMany().HasForeignKey(i => i.HouseholdId).OnDelete(DeleteBehavior.Cascade);
         builder.HasOne<Account>().WithMany().HasForeignKey(i => i.AccountId).OnDelete(DeleteBehavior.Cascade);
         builder.HasIndex(i => new { i.HouseholdId, i.AccountId }).IsUnique();
+    }
+}
+
+internal sealed class HouseholdEventConfiguration : IEntityTypeConfiguration<HouseholdEvent>
+{
+    public void Configure(EntityTypeBuilder<HouseholdEvent> builder)
+    {
+        builder.ToTable("HouseholdEvents");
+        builder.Property(e => e.Id).HasDefaultValueSql("uuidv7()");
+        builder.Property(e => e.AddedBy).HasMaxLength(HouseholdMember.MaxName).IsRequired();
+        builder.Property(e => e.Title).HasMaxLength(CalendarEvent.MaxTitleLength).IsRequired();
+        builder.HasOne<Household>().WithMany().HasForeignKey(e => e.HouseholdId).OnDelete(DeleteBehavior.Cascade);
+        builder.HasOne<Account>().WithMany().HasForeignKey(e => e.AddedByAccountId).OnDelete(DeleteBehavior.SetNull);
+        builder.HasIndex(e => new { e.HouseholdId, e.StartsAt });
     }
 }
 

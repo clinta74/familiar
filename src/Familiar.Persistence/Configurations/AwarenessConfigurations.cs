@@ -64,6 +64,7 @@ internal sealed class CalendarEventConfiguration : IEntityTypeConfiguration<Cale
         builder.Property(e => e.Title).HasMaxLength(CalendarEvent.MaxTitleLength).IsRequired();
         builder.Property(e => e.Location).HasMaxLength(CalendarEvent.MaxTitleLength);
         builder.Property(e => e.ExternalId).HasMaxLength(512);
+        builder.Ignore(e => e.Shared);
 
         // Every question asked of events is "this account's, between then and then".
         builder.HasIndex(e => new { e.AccountId, e.StartsAt });

@@ -104,7 +104,8 @@ function Members({ household, change }: { household: HouseholdDetailView; change
       <p className="muted">
         {others.length > 0
           ? `Say “tell ${others[0]!.name} dinner’s ready” and their familiar tells them, or their phone shows it.`
-          : 'Ask someone to join, and you can send each other messages through your familiars.'}
+          : 'Ask someone to join, and you can send each other messages through your familiars.'}{' '}
+        You share a family calendar too: “put the school play on the family calendar, Friday at six”.
       </p>
 
       <ul className="device-list">
@@ -170,7 +171,7 @@ export function HouseholdSettings() {
       {error && <p className="error" role="alert">{error}</p>}
       {view.household ? <Members household={view.household} change={change} /> : (
         <>
-          <p className="muted">A household is the people you live with, each with an account of their own. Your familiars can pass messages between you.</p>
+          <p className="muted">A household is the people you live with, each with an account of their own. Your familiars can pass messages between you, and you share a family calendar.</p>
           {view.invitations.map((i) => <Invitation key={i.id} invitation={i} suggested={view.suggestedName} change={change} />)}
           <Create suggested={view.suggestedName} change={change} />
         </>

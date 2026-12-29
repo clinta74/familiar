@@ -414,6 +414,16 @@ public sealed class AwarenessTests(PostgresFixture postgres)
 [Collection(PostgresCollection.Name)]
 public sealed class CalendarFeedTests(PostgresFixture postgres)
 {
+    [Fact]
+    public async Task Opening_the_calendars_twice_at_once_makes_one_calendar()
+    {
+        await using var app = new FamiliarAppFactory(await postgres.CreateDatabaseAsync());
+        var client = app.CreateClient();
+        (await client.RegisterAsync("twice")).EnsureSuccessStatusCode();
+        await Task.WhenAll(Enumerable.Range(0, 8).Select(async _ => (await client.GetAsync("/api/calendars")).EnsureSuccessStatusCode()));
+        Assert.Single(await (await client.GetAsync("/api/calendars")).ReadAsync<List<CalendarView>>());
+    }
+
     private sealed class FeedServer : HttpMessageHandler
     {
         public Dictionary<string, (HttpStatusCode Status, string Body)> Feeds { get; } = [];

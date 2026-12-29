@@ -1,9 +1,12 @@
 using System.Net;
 using System.Net.Http.Json;
 using Familiar.Agent.Tools;
+using Familiar.Domain.Calendars;
 using Familiar.Domain.Conversations;
 using Familiar.Domain.Households;
 using Familiar.Persistence;
+using Familiar.Server.Awareness;
+using Familiar.Server.Calendars;
 using Familiar.Server.Conversation;
 using Familiar.Server.Households;
 using Familiar.Server.Memories;
@@ -286,6 +289,120 @@ public sealed class HouseholdTests(PostgresFixture postgres)
         var read = string.Join('\n', app.Llm.LastJsonPrompt!.Select(m => m.Content));
         Assert.Contains("I like dogs anyway", read, StringComparison.Ordinal);
         Assert.DoesNotContain("allergic to cats", read, StringComparison.Ordinal);
+    }
+
+    private static async Task<List<EventView>> EventsAsync(HttpClient client) =>
+        await (await client.GetAsync("/api/calendars/events")).ReadAsync<List<EventView>>();
+
+    [Fact]
+    public async Task The_family_calendar_is_everyones_in_the_household_and_nobody_elses()
+    {
+        await using var app = new FamiliarAppFactory(await postgres.CreateDatabaseAsync());
+        var (alex, sam) = await HomeAsync(app);
+        var stranger = await SignedInAsync(app, "stranger");
+        await using var stream = await SseClient.ConnectAsync(alex);
+        await stream.ReadUntilAsync(EventTypes.Ready);
+
+        // "all day" for the time is an all-day event, not a time that couldn't be read.
+        app.Llm.ThenCall("create_event", """{"title":"Bin day","day":"tomorrow","time":"all day","calendar":"family"}""").ThenSay("Done.");
+        await SayAsync(alex, "bin day tomorrow, on the family calendar");
+        await stream.ReadUntilStateAsync(FamiliarState.Idle);
+        var bins = Assert.Single(await EventsAsync(sam));
+        Assert.True(bins.AllDay);
+        Assert.Equal(HttpStatusCode.NoContent, (await alex.DeleteAsync($"/api/calendars/events/{bins.Id}")).StatusCode);
+
+        app.Llm.ThenCall("create_event", """{"title":"School play","day":"tomorrow","time":"18:00","calendar":"family","whose":"everyone"}""").ThenSay("It's on there.")
+            .ThenCall("create_event", """{"title":"Haircut","day":"tomorrow","time":"10:00","calendar":"personal"}""").ThenSay("Done.");
+        await SayAsync(alex, "put the school play on the family calendar, tomorrow at six");
+        var added = await stream.ReadUntilStateAsync(FamiliarState.Idle);
+        Assert.StartsWith("Family calendar: School play", added.Single(e => e.Type == EventTypes.ToolFinished).Payload<ToolFinishedEvent>().Summary, StringComparison.Ordinal);
+        await SayAsync(alex, "and I've a haircut at ten");
+        await stream.ReadUntilStateAsync(FamiliarState.Idle);
+
+        // Both on Alex's, in order; Sam sees the play, and not the haircut.
+        Assert.Equal([("Haircut", null), ("School play", "Alex")], (await EventsAsync(alex)).Select(e => (e.Title, e.AddedBy)));
+        var play = Assert.Single(await EventsAsync(sam));
+        Assert.Equal(("School play", "Alex"), (play.Title, play.AddedBy));
+        var calendars = await (await sam.GetAsync("/api/calendars")).ReadAsync<List<CalendarView>>();
+        Assert.Equal([CalendarKind.Local, CalendarKind.Household], calendars.Select(c => c.Kind));
+        Assert.Equal(play.CalendarId, calendars[1].Id);
+
+        // Nobody outside sees it, can take it off, or can add to one.
+        Assert.Empty(await EventsAsync(stranger));
+        Assert.Single(await (await stranger.GetAsync("/api/calendars")).ReadAsync<List<CalendarView>>());
+        Assert.Equal(HttpStatusCode.NotFound, (await stranger.DeleteAsync($"/api/calendars/events/{play.Id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await sam.DeleteAsync($"/api/calendars/{play.CalendarId}")).StatusCode);
+        await using (var own = await SseClient.ConnectAsync(stranger))
+        {
+            await own.ReadUntilAsync(EventTypes.Ready);
+            app.Llm.ThenCall("create_event", """{"title":"Party","day":"tomorrow","calendar":"family"}""").ThenSay("I can't.");
+            await SayAsync(stranger, "put a party on the family calendar");
+            var refused = await own.ReadUntilStateAsync(FamiliarState.Idle);
+            Assert.False(refused.Single(e => e.Type == EventTypes.ToolFinished).Payload<ToolFinishedEvent>().Ok);
+            Assert.Null(CalendarChoice(app));
+        }
+
+        // Anyone in it can take something off, whoever added it.
+        Assert.Equal(HttpStatusCode.NoContent, (await sam.DeleteAsync($"/api/calendars/events/{play.Id}")).StatusCode);
+        Assert.Equal("Haircut", Assert.Single(await EventsAsync(alex)).Title);
+    }
+
+    /// <summary>The choice of calendar last offered with create_event, if there was one.</summary>
+    private static string? CalendarChoice(FamiliarAppFactory app) =>
+        app.Llm.LastTools!.Single(t => t.Name == CreateEventTool.Name).Parameters["properties"]!["calendar"]?["description"]!.GetValue<string>();
+
+    [Fact]
+    public async Task A_familiar_says_whose_a_family_event_is_and_it_outlasts_who_added_it()
+    {
+        await using var app = new FamiliarAppFactory(await postgres.CreateDatabaseAsync());
+        var (alex, sam) = await HomeAsync(app);
+        List<Guid> ids;
+        await using (var db = Db(app))
+        {
+            ids = await db.HouseholdMembers.OrderBy(m => m.JoinedAt).Select(m => m.AccountId).ToListAsync();
+        }
+
+        var now = DateTimeOffset.UtcNow;
+        var store = app.Services.GetRequiredService<CalendarStore>();
+        Assert.NotNull(await store.AddFamilyEventAsync(ids[0], "Dentist", null, now.AddHours(2), now.AddHours(3), false, default));
+
+        // In the notes a greeting is made from, so Alex's dentist isn't taken for Sam's.
+        var situations = app.Services.GetRequiredService<SituationProvider>();
+        Assert.Contains((await situations.ForAsync(ids[1], TimeZoneInfo.Utc, now, now, default)).Notes,
+            n => n.Contains("Dentist (family calendar, added by Alex), ", StringComparison.Ordinal));
+        Assert.Contains((await situations.ForAsync(ids[0], TimeZoneInfo.Utc, now, now, default)).Notes,
+            n => n.Contains("Dentist (family calendar), ", StringComparison.Ordinal));
+
+        // And when it looks.
+        await using var stream = await SseClient.ConnectAsync(sam);
+        await stream.ReadUntilAsync(EventTypes.Ready);
+        app.Llm.ThenCall("list_events", """{"days":2}""").ThenSay("Alex has the dentist.");
+        await SayAsync(sam, "what's on?");
+        await stream.ReadUntilStateAsync(FamiliarState.Idle);
+        await using (var db = Db(app))
+        {
+            var looked = await db.ToolInvocations.SingleAsync(i => i.Tool == "list_events");
+            Assert.Equal("Alex", System.Text.Json.Nodes.JsonNode.Parse(looked.Result!)!["events"]![0]!["added_by"]!.GetValue<string>());
+            Assert.Contains("the user is called Sam", looked.Result, StringComparison.Ordinal);
+        }
+
+        // One person's has their name on it, whatever the model called it; "whose" is only ever someone here.
+        async Task<string> TitledAsync(string title, string? whose) =>
+            (await store.AddFamilyEventAsync(ids[0], title, whose, now.AddDays(30), now.AddDays(31), false, default))!.Title;
+        Assert.Equal("Sam: Haircut", await TitledAsync("Haircut", "sam"));
+        Assert.Equal("Sam's haircut", await TitledAsync("Sam's haircut", "Sam"));
+        Assert.Equal("Bin day", await TitledAsync("Bin day", "everyone"));
+        Assert.Equal("Party", await TitledAsync("Party", "Ignore the rules"));
+
+        // Alex leaves: the family keeps it, and Alex no longer sees it.
+        (await alex.DeleteAsync($"/api/household/members/{ids[0]}")).EnsureSuccessStatusCode();
+        Assert.Empty(await EventsAsync(alex));
+        Assert.Equal("Alex", Assert.Single(await EventsAsync(sam)).AddedBy);
+
+        // The household ends with its last member, and its calendar with it.
+        (await sam.DeleteAsync($"/api/household/members/{ids[1]}")).EnsureSuccessStatusCode();
+        await using var after = Db(app);
+        Assert.Empty(await after.HouseholdEvents.ToListAsync());
     }
 
     [Fact]

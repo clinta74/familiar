@@ -93,7 +93,7 @@ export interface AvatarView {
   createdAt: string;
 }
 
-export type CalendarKind = 'local' | 'ics' | 'device';
+export type CalendarKind = 'local' | 'ics' | 'device' | 'household';
 
 /** A calendar as Settings shows it. Never the feed's address: that's a secret. */
 export interface CalendarView {
@@ -202,13 +202,22 @@ export interface ErrorResponse {
 }
 
 export interface EventView {
+  /** Delete it with this, if it's on Familiar's own calendar or the family's. */
   id: string;
+  /** Which calendar it's on. */
   calendarId: string;
+  /** What it is. */
   title: string;
+  /** Where, if it says. */
   location: string | null;
+  /** When it starts; for an all-day event, UTC midnight of its date. */
   startsAt: string;
+  /** When it ends. */
   endsAt: string;
+  /** A whole-day event. */
   allDay: boolean;
+  /** Who put it on the family calendar; null for any other. */
+  addedBy?: string | null;
 }
 
 export interface ExpressionEvent {

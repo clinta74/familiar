@@ -24,6 +24,7 @@ function when(e: CalendarEvent): string {
 /**
  * The calendars the familiar can see (PLAN.md §6.4): its own, which it can write to, and subscribed
  * feeds - the "secret iCal address" Google, Outlook and iCloud all offer - which it only reads.
+ * Someone in a household has the family calendar too, which any of them can add to and take from.
  */
 export function CalendarSettings() {
   const [calendars, setCalendars] = useState<Calendar[] | null>(null);
@@ -69,6 +70,11 @@ export function CalendarSettings() {
     }
   }
 
+  function removeEvent(e: CalendarEvent) {
+    if (e.addedBy && !window.confirm(`Take ${e.title} off the family calendar, for everyone?`)) return;
+    void act(calendarsApi.removeEvent(e.id));
+  }
+
   if (!calendars) return error ? <p className="error">{error}</p> : <p className="muted">Loading…</p>;
 
   const names = new Map(calendars.map((c) => [c.id, c]));
@@ -81,7 +87,9 @@ export function CalendarSettings() {
             <div>
               <strong>{c.kind === 'local' ? 'Familiar' : c.kind === 'device' ? `${c.name}’s calendars` : c.name}</strong>
               <span className={c.lastError ? 'error' : 'muted'}>
-                {c.kind === 'local'
+                {c.kind === 'household'
+                  ? 'Everyone in your household sees it and can add to it. Say “put the school play on the family calendar, Friday at six”.'
+                  : c.kind === 'local'
                   ? 'Its own calendar: new events go here when your phone isn’t connected.'
                   : c.kind === 'device'
                     ? `Every calendar on the phone, from the Familiar app · updated ${c.lastSyncedAt ? syncFormat.format(new Date(c.lastSyncedAt)) : 'never'}. New events go here while the app is open.`
@@ -126,10 +134,10 @@ export function CalendarSettings() {
                 <span>
                   {e.title}
                   {e.location && <span className="muted"> · {e.location}</span>}
-                  {names.get(e.calendarId)?.kind !== 'local' && <span className="muted"> · {names.get(e.calendarId)?.name}</span>}
+                  {names.get(e.calendarId)?.kind !== 'local' && <span className="muted"> · {names.get(e.calendarId)?.name}{e.addedBy && `, added by ${e.addedBy}`}</span>}
                 </span>
-                {names.get(e.calendarId)?.kind === 'local' && (
-                  <button type="button" className="link" onClick={() => void act(calendarsApi.removeEvent(e.id))} aria-label={`Delete ${e.title}`}>✕</button>
+                {(names.get(e.calendarId)?.kind === 'local' || e.addedBy) && (
+                  <button type="button" className="link" onClick={() => removeEvent(e)} aria-label={`Delete ${e.title}`}>✕</button>
                 )}
               </li>
             ))}

@@ -13,7 +13,19 @@ public enum CalendarKind
     /// (docs/MOBILE.md §2). Writes go through the phone while it's connected.
     /// </summary>
     Device = 2,
+
+    /// <summary>
+    /// The family calendar: the household's, which everyone in it sees and adds to. Its events are
+    /// <see cref="Households.HouseholdEvent"/>s, and it has no <see cref="CalendarSource"/>: it isn't any one account's.
+    /// </summary>
+    Household = 3,
 }
+
+/// <summary>An event on the family calendar, as one of the household sees it.</summary>
+/// <param name="AddedBy">Who put it there, by the name they had in the household then.</param>
+/// <param name="ByThem">It was the person looking.</param>
+/// <param name="Viewer">What the household calls the person looking, which an event's title may say it's for.</param>
+public sealed record SharedEvent(string AddedBy, bool ByThem, string Viewer);
 
 /// <summary>A calendar the familiar can see (PLAN.md §6.4).</summary>
 public sealed class CalendarSource
@@ -74,4 +86,7 @@ public sealed class CalendarEvent
     public bool AllDay { get; set; }
 
     public DateTimeOffset CreatedAt { get; init; }
+
+    /// <summary>Set when it's on the family calendar; never stored, since those are kept with the household.</summary>
+    public SharedEvent? Shared { get; init; }
 }

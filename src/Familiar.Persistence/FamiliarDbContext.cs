@@ -64,6 +64,8 @@ public sealed class FamiliarDbContext(DbContextOptions<FamiliarDbContext> option
 
     public DbSet<HouseholdMessage> HouseholdMessages => Set<HouseholdMessage>();
 
+    public DbSet<HouseholdEvent> HouseholdEvents => Set<HouseholdEvent>();
+
     public DbSet<CalendarSource> CalendarSources => Set<CalendarSource>();
 
     public DbSet<CalendarEvent> CalendarEvents => Set<CalendarEvent>();

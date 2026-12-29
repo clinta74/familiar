@@ -1,4 +1,5 @@
 using Familiar.Domain.Calendars;
+using Familiar.Domain.Households;
 using Familiar.Persistence;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
@@ -19,20 +20,39 @@ public sealed class CalendarStore(IDbContextFactory<FamiliarDbContext> db, IData
             .ToListAsync(ct);
     }
 
+    /// <summary>One at a time makes a calendar: two requests at once each made one, and Settings listed both.</summary>
+    private readonly SemaphoreSlim _making = new(1, 1);
+
     /// <summary>Familiar's own calendar, created the first time it's needed.</summary>
     public async Task<CalendarSource> LocalAsync(Guid accountId, CancellationToken ct)
     {
         await using var context = await db.CreateDbContextAsync(ct);
-        var local = await context.CalendarSources.FirstOrDefaultAsync(s => s.AccountId == accountId && s.Kind == CalendarKind.Local, ct);
-        if (local is not null)
+        Task<CalendarSource?> FindAsync() => context.CalendarSources
+            .Where(s => s.AccountId == accountId && s.Kind == CalendarKind.Local)
+            .OrderBy(s => s.CreatedAt).ThenBy(s => s.Id)
+            .FirstOrDefaultAsync(ct);
+        if (await FindAsync() is { } found)
         {
-            return local;
+            return found;
         }
 
-        local = new CalendarSource { AccountId = accountId, Kind = CalendarKind.Local, Name = "Familiar", CreatedAt = clock.GetUtcNow() };
-        context.CalendarSources.Add(local);
-        await context.SaveChangesAsync(ct);
-        return local;
+        await _making.WaitAsync(ct);
+        try
+        {
+            if (await FindAsync() is { } made)
+            {
+                return made;
+            }
+
+            var local = new CalendarSource { AccountId = accountId, Kind = CalendarKind.Local, Name = "Familiar", CreatedAt = clock.GetUtcNow() };
+            context.CalendarSources.Add(local);
+            await context.SaveChangesAsync(ct);
+            return local;
+        }
+        finally
+        {
+            _making.Release();
+        }
     }
 
     public async Task<CalendarSource> AddFeedAsync(Guid accountId, string name, Uri url, CancellationToken ct)
@@ -62,13 +82,16 @@ public sealed class CalendarStore(IDbContextFactory<FamiliarDbContext> db, IData
             .ExecuteDeleteAsync(ct) > 0;
     }
 
-    /// <summary>Events overlapping a window, soonest first.</summary>
     /// <summary>
     /// A phone's calendars older than this are left out: it's been signed out, or not opened in days,
     /// and what it last said may well be wrong by now.
     /// </summary>
     public static readonly TimeSpan DeviceCalendarStale = TimeSpan.FromDays(3);
 
+    /// <summary>The most events a window gives.</summary>
+    private const int MaxEvents = 200;
+
+    /// <summary>Events overlapping a window, soonest first: the account's own calendars and the family's.</summary>
     public async Task<IReadOnlyList<CalendarEvent>> BetweenAsync(Guid accountId, DateTimeOffset from, DateTimeOffset to, CancellationToken ct)
     {
         await using var context = await db.CreateDbContextAsync(ct);
@@ -76,12 +99,89 @@ public sealed class CalendarStore(IDbContextFactory<FamiliarDbContext> db, IData
         var stale = context.CalendarSources
             .Where(s => s.AccountId == accountId && s.Kind == CalendarKind.Device && (s.LastSyncedAt == null || s.LastSyncedAt < fresh))
             .Select(s => s.Id);
-        return await context.CalendarEvents.AsNoTracking()
+        var own = await context.CalendarEvents.AsNoTracking()
             .Where(e => e.AccountId == accountId && e.StartsAt < to && e.EndsAt > from && !stale.Contains(e.SourceId))
             .OrderBy(e => e.StartsAt).ThenBy(e => e.Title)
-            .Take(200)
+            .Take(MaxEvents)
             .ToListAsync(ct);
+        var family = await FamilyEvents(context, accountId).AsNoTracking()
+            .Where(e => e.StartsAt < to && e.EndsAt > from)
+            .OrderBy(e => e.StartsAt).ThenBy(e => e.Title)
+            .Take(MaxEvents)
+            .ToListAsync(ct);
+        if (family.Count == 0)
+        {
+            return own;
+        }
+
+        var name = await context.HouseholdMembers.Where(m => m.AccountId == accountId).Select(m => m.Name).FirstOrDefaultAsync(ct) ?? "";
+        return [.. own.Concat(family.Select(e => AsSeenBy(accountId, name, e))).OrderBy(e => e.StartsAt).ThenBy(e => e.Title, StringComparer.Ordinal).Take(MaxEvents)];
     }
+
+    /// <summary>The household whose family calendar the account sees; null if it isn't in one.</summary>
+    public async Task<Household?> FamilyAsync(Guid accountId, CancellationToken ct)
+    {
+        await using var context = await db.CreateDbContextAsync(ct);
+        return await context.Households.AsNoTracking()
+            .FirstOrDefaultAsync(h => context.HouseholdMembers.Any(m => m.AccountId == accountId && m.HouseholdId == h.Id), ct);
+    }
+
+    /// <summary>
+    /// Puts something on the family calendar. Null if the account isn't in a household. If it's one
+    /// person's, <paramref name="whose"/>, the title says so: "Dentist" read to everyone was taken for
+    /// their own.
+    /// </summary>
+    public async Task<CalendarEvent?> AddFamilyEventAsync(
+        Guid accountId, string title, string? whose, DateTimeOffset startsAt, DateTimeOffset endsAt, bool allDay, CancellationToken ct)
+    {
+        await using var context = await db.CreateDbContextAsync(ct);
+        if (await context.HouseholdMembers.AsNoTracking().FirstOrDefaultAsync(m => m.AccountId == accountId, ct) is not { } me)
+        {
+            return null;
+        }
+
+        // Only a name the household has: the model may give anything.
+        var names = await context.HouseholdMembers.Where(m => m.HouseholdId == me.HouseholdId).Select(m => m.Name).ToListAsync(ct);
+        if (names.FirstOrDefault(n => string.Equals(n, whose?.Trim(), StringComparison.OrdinalIgnoreCase)) is { } name
+            && !title.Contains(name, StringComparison.OrdinalIgnoreCase))
+        {
+            title = $"{name}: {title}";
+            title = title.Length <= CalendarEvent.MaxTitleLength ? title : title[..CalendarEvent.MaxTitleLength];
+        }
+
+        var added = new HouseholdEvent
+        {
+            HouseholdId = me.HouseholdId,
+            AddedByAccountId = accountId,
+            AddedBy = me.Name,
+            Title = title,
+            StartsAt = startsAt.ToUniversalTime(),
+            EndsAt = endsAt.ToUniversalTime(),
+            AllDay = allDay,
+            CreatedAt = clock.GetUtcNow(),
+        };
+        context.HouseholdEvents.Add(added);
+        await context.SaveChangesAsync(ct);
+        return AsSeenBy(accountId, me.Name, added);
+    }
+
+    /// <summary>The events of the household the account is in now: none once it's left.</summary>
+    private static IQueryable<HouseholdEvent> FamilyEvents(FamiliarDbContext context, Guid accountId) =>
+        context.HouseholdEvents.Where(e => context.HouseholdMembers.Any(m => m.AccountId == accountId && m.HouseholdId == e.HouseholdId));
+
+    /// <summary>A family event among the account's others, so nothing that reads the calendar has to look in two places.</summary>
+    private static CalendarEvent AsSeenBy(Guid accountId, string name, HouseholdEvent e) => new()
+    {
+        Id = e.Id,
+        SourceId = e.HouseholdId,
+        AccountId = accountId,
+        Title = e.Title,
+        StartsAt = e.StartsAt,
+        EndsAt = e.EndsAt,
+        AllDay = e.AllDay,
+        CreatedAt = e.CreatedAt,
+        Shared = new SharedEvent(e.AddedBy, e.AddedByAccountId == accountId, name),
+    };
 
     public async Task<CalendarEvent> AddLocalEventAsync(
         Guid accountId, string title, DateTimeOffset startsAt, DateTimeOffset endsAt, bool allDay, CancellationToken ct)
@@ -103,17 +203,20 @@ public sealed class CalendarStore(IDbContextFactory<FamiliarDbContext> db, IData
         return calendarEvent;
     }
 
-    /// <summary>Deletes one of Familiar's own events; a feed's events belong to the feed.</summary>
-    public async Task<bool> DeleteLocalEventAsync(Guid accountId, Guid eventId, CancellationToken ct)
+    /// <summary>
+    /// Deletes one of Familiar's own events, or one on the family calendar, whoever in the household
+    /// added it. A feed's events belong to the feed.
+    /// </summary>
+    public async Task<bool> DeleteEventAsync(Guid accountId, Guid eventId, CancellationToken ct)
     {
         await using var context = await db.CreateDbContextAsync(ct);
-        var local = await context.CalendarSources.AsNoTracking()
-            .Where(s => s.AccountId == accountId && s.Kind == CalendarKind.Local)
-            .Select(s => (Guid?)s.Id)
-            .FirstOrDefaultAsync(ct);
-        return local is not null && await context.CalendarEvents
-            .Where(e => e.Id == eventId && e.SourceId == local)
-            .ExecuteDeleteAsync(ct) > 0;
+        var local = context.CalendarSources.Where(s => s.AccountId == accountId && s.Kind == CalendarKind.Local).Select(s => s.Id);
+        if (await context.CalendarEvents.Where(e => e.Id == eventId && local.Contains(e.SourceId)).ExecuteDeleteAsync(ct) > 0)
+        {
+            return true;
+        }
+
+        return await FamilyEvents(context, accountId).Where(e => e.Id == eventId).ExecuteDeleteAsync(ct) > 0;
     }
 
     /// <summary>

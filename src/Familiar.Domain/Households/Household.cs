@@ -2,7 +2,7 @@ namespace Familiar.Domain.Households;
 
 /// <summary>
 /// The people who live together, each with an account and a familiar of their own (BACKLOG item 46).
-/// What they share hangs off it; for now that's sending each other messages.
+/// What they share hangs off it: sending each other messages, and the family calendar.
 /// </summary>
 public sealed class Household
 {
@@ -48,6 +48,34 @@ public sealed class HouseholdInvitation
 
     /// <summary>Who asked, by the name they had in the household.</summary>
     public required string InvitedBy { get; init; }
+
+    public DateTimeOffset CreatedAt { get; init; }
+}
+
+/// <summary>
+/// An event on the family calendar. It's the household's, not whoever added it: it stays if they
+/// leave, and anyone in the household can take it off.
+/// </summary>
+public sealed class HouseholdEvent
+{
+    public Guid Id { get; init; } = Guid.CreateVersion7();
+
+    public Guid HouseholdId { get; init; }
+
+    /// <summary>Who added it; null once their account is gone.</summary>
+    public Guid? AddedByAccountId { get; init; }
+
+    /// <summary>Their name when they did.</summary>
+    public required string AddedBy { get; init; }
+
+    public required string Title { get; init; }
+
+    public DateTimeOffset StartsAt { get; init; }
+
+    public DateTimeOffset EndsAt { get; init; }
+
+    /// <summary>A whole-day event; its times are UTC midnight to midnight of its date, as on any calendar here.</summary>
+    public bool AllDay { get; init; }
 
     public DateTimeOffset CreatedAt { get; init; }
 }

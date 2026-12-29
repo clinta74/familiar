@@ -390,7 +390,8 @@
       "enum": [
         "local",
         "ics",
-        "device"
+        "device",
+        "household"
       ]
     },
     "CalendarView": {
@@ -763,32 +764,47 @@
       "type": "object",
       "properties": {
         "id": {
+          "description": "Delete it with this, if it's on Familiar's own calendar or the family's.",
           "type": "string",
           "format": "uuid"
         },
         "calendarId": {
+          "description": "Which calendar it's on.",
           "type": "string",
           "format": "uuid"
         },
         "title": {
+          "description": "What it is.",
           "type": "string"
         },
         "location": {
+          "description": "Where, if it says.",
           "type": [
             "string",
             "null"
           ]
         },
         "startsAt": {
+          "description": "When it starts; for an all-day event, UTC midnight of its date.",
           "type": "string",
           "format": "date-time"
         },
         "endsAt": {
+          "description": "When it ends.",
           "type": "string",
           "format": "date-time"
         },
         "allDay": {
+          "description": "A whole-day event.",
           "type": "boolean"
+        },
+        "addedBy": {
+          "description": "Who put it on the family calendar; null for any other.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
         }
       },
       "required": [
