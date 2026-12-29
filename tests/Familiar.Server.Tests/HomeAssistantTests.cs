@@ -31,6 +31,7 @@ public sealed partial class HomeAssistantTests(PostgresFixture postgres)
         private readonly WebApplication _app;
 
         public List<(string Text, string? Agent)> Commands { get; } = [];
+        public List<string> Lights { get; } = [];
 
         private House(WebApplication app) => _app = app;
 
@@ -47,7 +48,9 @@ public sealed partial class HomeAssistantTests(PostgresFixture postgres)
             bool Authorized(HttpContext http) => http.Request.Headers.Authorization == $"Bearer {Token}";
             var states = new Dictionary<string, JsonObject>
             {
-                ["light.kitchen"] = new() { ["id"] = "light.kitchen", ["name"] = "Kitchen light", ["area"] = "Kitchen", ["state"] = "on", ["brightness"] = 102 },
+                ["light.kitchen"] = new() { ["id"] = "light.kitchen", ["name"] = "Kitchen light", ["area"] = "Kitchen", ["state"] = "on", ["brightness"] = 102, ["modes"] = new JsonArray("color_temp", "hs") },
+                ["light.hall"] = new() { ["id"] = "light.hall", ["name"] = "Hall light", ["area"] = "Hall", ["state"] = "off", ["modes"] = new JsonArray("brightness") },
+                ["light.porch"] = new() { ["id"] = "light.porch", ["name"] = "Porch light", ["area"] = "Porch", ["state"] = "off", ["modes"] = new JsonArray("onoff") },
                 ["lock.front_door"] = new() { ["id"] = "lock.front_door", ["name"] = "Front door", ["area"] = "Hall", ["state"] = "locked" },
                 ["switch.heater"] = new() { ["id"] = "switch.heater", ["name"] = "Heater", ["area"] = "Shed", ["state"] = "off" },
             };
@@ -72,6 +75,22 @@ public sealed partial class HomeAssistantTests(PostgresFixture postgres)
                     : Results.Json(Answer("error", "Sorry, I am not aware of any device called lounge lamp", new JsonObject { ["code"] = "no_valid_targets" }));
             });
 
+            app.MapPost("/api/services/light/{service}", async (string service, HttpContext http) =>
+            {
+                if (!Authorized(http))
+                {
+                    return Results.Unauthorized();
+                }
+
+                var body = (await http.Request.ReadFromJsonAsync<JsonObject>())!;
+                lock (house.Commands)
+                {
+                    house.Lights.Add($"{service} {body.ToJsonString()}");
+                }
+
+                return Results.Json(new JsonArray());
+            });
+
             // No Jinja here: the ids from the template's first line, and the shape from what it asks for.
             app.MapPost("/api/template", async (HttpContext http) =>
             {
@@ -84,7 +103,7 @@ public sealed partial class HomeAssistantTests(PostgresFixture postgres)
                 var ids = JsonNode.Parse(SetIds().Match(template).Groups[1].Value)!.AsArray().Select(i => i!.GetValue<string>()).ToHashSet();
                 var wantsState = template.Contains("s.state", StringComparison.Ordinal);
                 var found = new JsonArray([.. states.Values.Where(s => ids.Contains(s["id"]!.GetValue<string>())).Select(s => wantsState
-                    ? new JsonObject { ["id"] = s["id"]!.DeepClone(), ["state"] = s["state"]!.DeepClone(), ["brightness"] = s["brightness"]?.DeepClone(), ["unit"] = null }
+                    ? new JsonObject { ["id"] = s["id"]!.DeepClone(), ["state"] = s["state"]!.DeepClone(), ["brightness"] = s["brightness"]?.DeepClone(), ["unit"] = null, ["modes"] = s["modes"]?.DeepClone() }
                     : new JsonObject { ["id"] = s["id"]!.DeepClone(), ["name"] = s["name"]!.DeepClone(), ["area"] = s["area"]!.DeepClone() })]);
                 return Results.Text(found.ToJsonString(), "text/plain");
             });
@@ -113,6 +132,8 @@ public sealed partial class HomeAssistantTests(PostgresFixture postgres)
                         {
                             ["light.kitchen"] = new JsonObject { ["conversation"] = true, ["cloud.alexa"] = false },
                             ["lock.front_door"] = new JsonObject { ["conversation"] = true },
+                            ["light.hall"] = new JsonObject { ["conversation"] = true },
+                            ["light.porch"] = new JsonObject { ["conversation"] = true },
                             ["switch.heater"] = new JsonObject { ["conversation"] = false, ["cloud.alexa"] = true },
                         },
                     },
@@ -156,6 +177,55 @@ public sealed partial class HomeAssistantTests(PostgresFixture postgres)
     [GeneratedRegex(@"\{% set ids = (\[.*?\]) %\}")]
     private static partial Regex SetIds();
 
+    private static readonly HomeDevice[] Lamps =
+    [
+        new("light.h1", "Hydra Lamp One", "Family Room"), new("light.h2", "Hydra Lamp Two", "Family Room"), new("light.h", "Hydra Lamp", null),
+        new("light.l2", "Lamp 2", "Living Room"), new("light.tall", "Tall Lamp", "Living Room"), new("light.master", "Overhead", "Master Bedroom"),
+        new("light.spare", "Spare light", "Bedroom"), new("cover.l", "Living room blinds", "Living Room"),
+    ];
+
+    [Theory]
+    [InlineData("turn on the hydra lamp to 100%", "light.h 100")]
+    [InlineData("set Hydra Lamp 1 brightness to 40 percent", "light.h1 40")]
+    [InlineData("set the hydra lamps to light blue", "light.h lightblue")]
+    [InlineData("turn the living room lights red at 30%", "light.l2 light.tall 30 red")]
+    [InlineData("set the living room to warm white", "light.l2 light.tall 2700")]
+    [InlineData("set the master bedroom lights to 5%", "light.master 5")]
+    [InlineData("set all the lights to 10%", "light.h1 light.h2 light.h light.l2 light.tall light.master light.spare 10")]
+    [InlineData("set the living room blinds to 50%", null)] // Not lights.
+    [InlineData("set hydra lamp one and two to 50%", null)] // Half of it isn't enough.
+    [InlineData("turn off the tall lamp", null)]
+    [InlineData("set the heating to 21", null)]
+    public void Brightness_and_colour_are_read_however_theyre_worded(string command, string? expected)
+    {
+        var read = HomeLights.Parse(command, Lamps);
+        var said = read is not { } r ? null : string.Join(' ', r.Lights.Select(l => l.Id)
+            .Append(r.Setting.Brightness?.ToString(System.Globalization.CultureInfo.InvariantCulture))
+            .Append(r.Setting.Colour?.Kelvin?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? r.Setting.Colour?.Name.Replace(" ", "", StringComparison.Ordinal))
+            .OfType<string>());
+        Assert.Equal(expected, said);
+    }
+
+    [Theory]
+    [InlineData("100%", "100")]
+    [InlineData("50", "50")]
+    [InlineData("Light blue", "light blue")]
+    [InlineData("red at 30%", "30 red")]
+    [InlineData("30% red", "30 red")]
+    [InlineData("warm white at half brightness", "50 warm white")]
+    [InlineData("full brightness", "100")]
+    [InlineData("50% brightness, green", "50 green")]
+    [InlineData("off", "0")]
+    [InlineData("150%", null)]
+    [InlineData("sparkly", null)]
+    [InlineData("window text", null)]
+    [InlineData("", null)]
+    public void A_setting_is_a_brightness_a_colour_or_both(string to, string? expected)
+    {
+        var read = HomeLights.Setting(to);
+        Assert.Equal(expected, read is null ? null : $"{read.Brightness} {read.Colour?.Name}".Trim());
+    }
+
     [Fact]
     public async Task The_familiar_works_the_devices_exposed_to_assist()
     {
@@ -170,6 +240,8 @@ public sealed partial class HomeAssistantTests(PostgresFixture postgres)
             .ThenCall("home", """{"what": "do", "command": "turn off the kitchen light"}""").ThenSay("[joy:0.5] Kitchen's dark.")
             .ThenSay("[joy:0.5] I'm setting the kitchen light to fifty percent for you now.")
             .ThenCall("home", """{"what": "do", "command": "set the kitchen light to 50%"}""").ThenSay("[joy:0.5] Done.")
+            .ThenCall("set_lights", """{"lights": ["Kitchen light", "Hall light"], "to": "blue at 80%"}""").ThenSay("[joy:0.5] Blue.")
+            .ThenCall("set_lights", """{"lights": ["porch"], "to": "20%"}""").ThenSay("[sad:0.4] It can't be dimmed.")
             .ThenCall("home", """{"what": "check everywhere"}""").ThenSay("[relaxed:0.5] The kitchen light's on.")
             .ThenCall("home", """{"what": "do", "command": "turn on the lounge lamp"}""").ThenSay("[sad:0.4] There's no lounge lamp.")
             .ThenCall("home", """{"what": "do", "command": "unlock the front door"}""").ThenSay("[relaxed:0.5] Unlocked.");
@@ -187,7 +259,9 @@ public sealed partial class HomeAssistantTests(PostgresFixture postgres)
         var connected = await (await client.PutAsJsonAsync("/api/home-assistant", new HomeAssistantRequest("http://ha.test:8123/profile/security", Token))).ReadAsync<HomeAssistantView>();
         Assert.Null(connected.LastError);
         Assert.Equal("ha.test:8123", connected.UrlHost);
-        Assert.Equal([new HomeDeviceView("Front door", "Hall"), new HomeDeviceView("Kitchen light", "Kitchen")], connected.Devices);
+        Assert.Equal(
+            [new("Front door", "Hall"), new("Hall light", "Hall"), new("Kitchen light", "Kitchen"), new("Porch light", "Porch")],
+            connected.Devices);
 
         await using var stream = await SseClient.ConnectAsync(client);
         await stream.ReadUntilAsync(EventTypes.Ready);
@@ -196,7 +270,7 @@ public sealed partial class HomeAssistantTests(PostgresFixture postgres)
         await client.PostAsJsonAsync("/api/conversation/messages", new SendMessageRequest("kitchen light off", "UTC"));
         await stream.ReadUntilStateAsync(FamiliarState.Idle);
         var home = app.Llm.LastTools!.Single(t => t.Name == "home");
-        Assert.Contains("Hall: Front door. Kitchen: Kitchen light.", home.Description, StringComparison.Ordinal);
+        Assert.Contains("Hall: Front door, Hall light. Kitchen: Kitchen light.", home.Description, StringComparison.Ordinal);
         Assert.DoesNotContain("Heater", home.Description, StringComparison.Ordinal);
         Assert.Equal(("turn off the kitchen light", HomeAssistant.AgentId), house.Commands[^1]);
         Assert.Contains("Kitchen light", app.Llm.LastPrompt!.Last(m => m.Role == ChatRole.Tool).Content, StringComparison.Ordinal);
@@ -204,8 +278,21 @@ public sealed partial class HomeAssistantTests(PostgresFixture postgres)
         // Said it was doing it, called nothing (BACKLOG item 30): it's told, and does.
         await client.PostAsJsonAsync("/api/conversation/messages", new SendMessageRequest("set it to 50 percent", "UTC"));
         await stream.ReadUntilStateAsync(FamiliarState.Idle);
-        Assert.Equal("set the kitchen light to 50%", house.Commands[^1].Text);
+        Assert.Equal("""turn_on {"entity_id":["light.kitchen"],"brightness_pct":50}""", house.Lights[^1]);
         Assert.Contains(app.Llm.LastPrompt!, m => m.Role == ChatRole.System && m.Content == Familiar.Agent.Turns.TurnRunner.ClaimedNote);
+
+        // Lights are set directly, each as far as it can go, and it's told what one can't do.
+        await client.PostAsJsonAsync("/api/conversation/messages", new SendMessageRequest("kitchen and hall blue at 80", "UTC"));
+        await stream.ReadUntilStateAsync(FamiliarState.Idle);
+        Assert.Equal(
+            ["""turn_on {"entity_id":["light.kitchen"],"brightness_pct":80,"rgb_color":[0,0,255]}""", """turn_on {"entity_id":["light.hall"],"brightness_pct":80}"""],
+            house.Lights[^2..]);
+        Assert.Contains("Hall light can't change colour", app.Llm.LastPrompt!.Last(m => m.Role == ChatRole.Tool).Content, StringComparison.Ordinal);
+        var set = house.Lights.Count;
+        await client.PostAsJsonAsync("/api/conversation/messages", new SendMessageRequest("dim the porch", "UTC"));
+        await stream.ReadUntilStateAsync(FamiliarState.Idle);
+        Assert.Contains("Porch light can't be dimmed", app.Llm.LastPrompt!.Last(m => m.Role == ChatRole.Tool).Content, StringComparison.Ordinal);
+        Assert.Equal(set, house.Lights.Count);
 
         // Checking reads the exposed devices' states - and the model often puts it all in "what".
         await client.PostAsJsonAsync("/api/conversation/messages", new SendMessageRequest("did I leave anything on?", "UTC"));

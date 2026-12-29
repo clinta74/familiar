@@ -118,7 +118,7 @@ public sealed partial class ToolExecutor(
     /// </summary>
     public static readonly IReadOnlySet<string> GoAheadAfterOutsideText = new HashSet<string>(StringComparer.Ordinal)
     {
-        "set_timer", "create_reminder", "cancel_scheduled", "create_event", "send_text", "home", Households.MessageHouseholdTool.Name,
+        "set_timer", "create_reminder", "cancel_scheduled", "create_event", "send_text", "home", Home.SetLightsTool.Name, Households.MessageHouseholdTool.Name,
     };
 
     /// <summary>At most this many look-ups a reply: enough to answer, not enough to go wandering.</summary>

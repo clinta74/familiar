@@ -35,14 +35,13 @@ public sealed partial class HomeTool(HomeAssistant home, HomeAssistantLink link)
         "how anything in the house is - a temperature, whether something's on - ask it; and when the user asks what " +
         "Home Assistant or a sensor says, check before ever saying you can't see it. " +
         "do: say the command simply, as you would to a smart speaker, naming the device or room (\"turn off the " +
-        "kitchen light\", \"set the desk lamp brightness to 50%\", \"set the desk lamp to green\", \"is the garage door open\"); " +
+        "kitchen light\", \"set the temperature in the hall to 21\", \"is the garage door open\"); " +
         "each change is a new call, and say the device's name, never \"it\". check: how things are " +
         "now, in a room or the whole house." + Listed(),
         ToolSchema.Object(
-            ["what"],
+            ["what", "command"],
             ("what", ToolSchema.Enum("do: a command or question for the home; check: how the devices are now.", Whats)),
-            ("command", ToolSchema.String("do: the command, in plain words, with the device or room by name.")),
-            ("room", ToolSchema.String("check: a room or device; leave out for everything."))),
+            ("command", ToolSchema.String("do: the command, in plain words, with the device or room by name. check: a room or device, or \"everything\"."))),
         ToolRisk.WriteOwn);
 
     public ToolRisk RiskOf(JsonObject arguments) => Read(arguments) switch
@@ -78,6 +77,12 @@ public sealed partial class HomeTool(HomeAssistant home, HomeAssistantLink link)
             return ToolResult.Failure("Say the command, e.g. \"turn off the kitchen light\".");
         }
 
+        // Lights' brightness and colour are set directly, however it's worded.
+        if (HomeLights.Parse(command, _devices) is { } lights)
+        {
+            return await new SetLightsTool(home, link).SetAsync(lights.Lights, lights.Setting, ct);
+        }
+
         var answer = await home.AssistAsync(link, command, ct);
         if (!answer.Ok)
         {
@@ -89,8 +94,7 @@ public sealed partial class HomeTool(HomeAssistant home, HomeAssistantLink link)
                     $" It knows these: {string.Join("; ", Rooms(_devices))}. If one of them is what the user meant, call home again now with its name; if none is, tell the user.",
                 "no_intent_match" =>
                     " It didn't follow the wording. Call home again now, worded its way: \"turn on the <device>\", " +
-                    "\"set the <device> brightness to 50%\", \"set the <device> to green\", \"set the temperature in the <room> to 21\", " +
-                    "\"is the <device> on\"" + (_devices.Count > 0 ? $". Its devices: {string.Join("; ", Rooms(_devices))}." : "."),
+                    "\"set the temperature in the <room> to 21\", \"is the <device> on\"" + (_devices.Count > 0 ? $". Its devices: {string.Join("; ", Rooms(_devices))}." : "."),
                 _ => " Tell the user it didn't work.",
             };
             return ToolResult.Failure($"Home Assistant said: “{answer.Speech}”.{hint}", "Home Assistant didn't understand");
@@ -193,7 +197,7 @@ public sealed partial class HomeTool(HomeAssistant home, HomeAssistantLink link)
             : command is null && room is not null;
         var rest = said.Success ? said.Groups[2].Value.Trim() : what;
         return check
-            ? (true, room ?? (rest.Length > 0 ? rest : null))
+            ? (true, room ?? command ?? (rest.Length > 0 ? rest : null))
             : (false, command ?? (rest.Length > 0 ? rest : null));
     }
 
@@ -203,23 +207,21 @@ public sealed partial class HomeTool(HomeAssistant home, HomeAssistantLink link)
     private static string Count(int n) => n == 1 ? "1 device" : $"{n} devices";
 
     /// <summary>The devices by room: "Kitchen: Kitchen light, Kettle".</summary>
-    private static IEnumerable<string> Rooms(IReadOnlyList<HomeDevice> devices) =>
+    private static IEnumerable<string> Rooms(IEnumerable<HomeDevice> devices) =>
         devices.GroupBy(d => d.Area).Select(g => $"{g.Key ?? "Elsewhere"}: {string.Join(", ", g.Select(d => d.Name))}");
 
-    private string Listed()
-    {
-        if (_devices.Count == 0)
-        {
-            return "";
-        }
+    private string Listed() => _devices.Count == 0 ? "" : $" Its devices: {Rooms(_devices, MaxListed)}";
 
-        var listed = new StringBuilder(" Its devices: ");
-        foreach (var room in Rooms(_devices))
+    /// <summary>The devices by room, for a description: as many rooms as fit in <paramref name="max"/>.</summary>
+    internal static string Rooms(IEnumerable<HomeDevice> devices, int max)
+    {
+        var listed = new StringBuilder();
+        foreach (var room in Rooms(devices))
         {
-            if (listed.Length + room.Length > MaxListed)
+            if (listed.Length + room.Length > max)
             {
-                // Rooms past the cut - and devices in no room, listed last - are still there to check.
-                listed.Append("And more not listed here: check finds them by name. ");
+                // Rooms past the cut - and devices in no room, listed last - are still there by name.
+                listed.Append("And more not listed here, found by name. ");
                 break;
             }
 

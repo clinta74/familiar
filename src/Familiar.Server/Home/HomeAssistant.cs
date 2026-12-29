@@ -45,7 +45,8 @@ public class HomeAssistantSockets
 /// The account's Home Assistant (BACKLOG item 29). Commands go to Assist - Home Assistant's own
 /// voice-command handling, its built-in agent rather than any LLM one set up there - so it reaches
 /// exactly the devices exposed to Assist, by their names, aliases and rooms, and understands
-/// "dim the lounge to 30%" or "is the garage door open" without the familiar knowing entity ids.
+/// "turn off the lounge" or "is the garage door open" without the familiar knowing entity ids. Lights'
+/// brightness and colour are the exception: those are set directly (see <see cref="HomeLights"/>).
 /// The exposed list (the websocket; it needs an administrator's token) is only for the model's
 /// sake, so it knows what's there, and for "check", which reads their states.
 /// </summary>
@@ -75,9 +76,11 @@ public sealed partial class HomeAssistant(
         return await context.HomeAssistantLinks.AsNoTracking().FirstOrDefaultAsync(h => h.AccountId == accountId, ct);
     }
 
-    /// <summary>The <c>home</c> tool, for an account that's connected Home Assistant.</summary>
+    /// <summary>The <c>home</c> tool, for an account that's connected Home Assistant, and <c>set_lights</c> if it has any.</summary>
     public async Task<IReadOnlyList<ITool>> ToolsForAsync(Guid accountId, CancellationToken ct) =>
-        await LinkAsync(accountId, ct) is { } link ? [new HomeTool(this, link)] : [];
+        await LinkAsync(accountId, ct) is not { } link ? []
+        : DevicesOf(link).Any(HomeLights.IsLight) ? [new HomeTool(this, link), new SetLightsTool(this, link)]
+        : [new HomeTool(this, link)];
 
     /// <summary>Checks the address and token answer: throws with what's wrong if they don't.</summary>
     public async Task CheckAsync(Uri url, string token, CancellationToken ct)
@@ -124,6 +127,37 @@ public sealed partial class HomeAssistant(
             : new AssistAnswer(true, speech, null, Names(data?["success"]), Names(data?["failed"]));
     }
 
+    /// <summary>
+    /// Sets lights' brightness or colour (or, at 0%, turns them off) by entity id. Only ever given ones
+    /// exposed to Assist, so it reaches no further than a command would.
+    /// </summary>
+    public async Task SetLightsAsync(HomeAssistantLink link, IReadOnlyList<HomeDevice> lights, LightSetting setting, CancellationToken ct)
+    {
+        var (url, token) = Open(link);
+        var body = new JsonObject { ["entity_id"] = new JsonArray([.. lights.Select(l => JsonValue.Create(l.Id))]) };
+        if (setting.Brightness == 0)
+        {
+            using var off = await SendAsync(url, token, HttpMethod.Post, "api/services/light/turn_off", body, ct);
+            return;
+        }
+
+        if (setting.Brightness is { } percent)
+        {
+            body["brightness_pct"] = percent;
+        }
+
+        if (setting.Colour?.Kelvin is { } kelvin)
+        {
+            body["color_temp_kelvin"] = kelvin;
+        }
+        else if (setting.Colour?.Rgb is { } rgb)
+        {
+            body["rgb_color"] = new JsonArray([.. rgb.Select(c => JsonValue.Create(c))]);
+        }
+
+        using var on = await SendAsync(url, token, HttpMethod.Post, "api/services/light/turn_on", body, ct);
+    }
+
     /// <summary>How the given devices are now: their state and the few details worth saying.</summary>
     public async Task<IReadOnlyList<JsonObject>> StatesAsync(HomeAssistantLink link, IReadOnlyList<HomeDevice> devices, CancellationToken ct)
     {
@@ -133,7 +167,7 @@ public sealed partial class HomeAssistant(
             {"id": s.entity_id, "state": s.state, "unit": s.attributes.get('unit_of_measurement'),
              "brightness": s.attributes.get('brightness'), "target": s.attributes.get('temperature'),
              "current": s.attributes.get('current_temperature'), "position": s.attributes.get('current_position'),
-             "playing": s.attributes.get('media_title')}
+             "playing": s.attributes.get('media_title'), "modes": s.attributes.get('supported_color_modes')}
             """, ct);
     }
 
