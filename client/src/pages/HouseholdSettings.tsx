@@ -90,7 +90,9 @@ function Members({ household, change }: { household: HouseholdDetailView; change
   function remove(member: HouseholdMemberView) {
     const last = household.members.length === 1;
     const question = member.you
-      ? last ? `Leave ${household.name}? You’re the only one in it, so it ends.` : `Leave ${household.name}?`
+      ? last
+        ? `Leave ${household.name}? You’re the only one in it, so it ends, and the family calendar with it. You keep the shopping list.`
+        : `Leave ${household.name}? The family calendar and the shared shopping list stay with the others.`
       : `Take ${member.name} out of ${household.name}?`;
     if (window.confirm(question)) void change(() => householdApi.remove(member.accountId));
   }
@@ -105,7 +107,8 @@ function Members({ household, change }: { household: HouseholdDetailView; change
         {others.length > 0
           ? `Say “tell ${others[0]!.name} dinner’s ready” and their familiar tells them, or their phone shows it.`
           : 'Ask someone to join, and you can send each other messages through your familiars.'}{' '}
-        You share a family calendar too: “put the school play on the family calendar, Friday at six”.
+        You can remind each other too (“remind everyone to put the bins out at eight”), and you share a family calendar
+        (“put the school play on the family calendar, Friday at six”) and one shopping list.
       </p>
 
       <ul className="device-list">
@@ -171,7 +174,7 @@ export function HouseholdSettings() {
       {error && <p className="error" role="alert">{error}</p>}
       {view.household ? <Members household={view.household} change={change} /> : (
         <>
-          <p className="muted">A household is the people you live with, each with an account of their own. Your familiars can pass messages between you, and you share a family calendar.</p>
+          <p className="muted">A household is the people you live with, each with an account of their own. Your familiars can pass messages between you, and you share a family calendar and a shopping list.</p>
           {view.invitations.map((i) => <Invitation key={i.id} invitation={i} suggested={view.suggestedName} change={change} />)}
           <Create suggested={view.suggestedName} change={change} />
         </>

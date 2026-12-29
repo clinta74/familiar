@@ -417,7 +417,7 @@ export interface JobView {
   id: string;
   /** Timer or reminder. */
   kind: JobKind;
-  /** What it's for. */
+  /** What it's for, and who it's from when someone else in the household set it. */
   label: string;
   /** When it goes off. */
   dueAt: string;
@@ -741,6 +741,10 @@ export interface ShoppingItemView {
   addedAt: string;
   /** When it was ticked off; null while it's still to get. */
   gotAt: string | null;
+  /** Who put it on the household's list, if someone else did. */
+  addedBy?: string | null;
+  /** They share a list with their household, and this isn't on it: the others don't see it. */
+  onlyYou?: boolean;
 }
 
 export interface ShoppingTickRequest {

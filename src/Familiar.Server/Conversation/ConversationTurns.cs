@@ -227,7 +227,11 @@ public sealed class ConversationTurns(
         };
 
         var kind = job.Kind == JobKind.Timer ? NotifyKinds.Timer : NotifyKinds.Reminder;
-        return AnnounceAsync(new Announcement(job.AccountId, text, emotion, intensity, gesture, new NotifyEvent(job.Id, kind, job.Label, text)), ct);
+        return AnnounceAsync(new Announcement(job.AccountId, text, emotion, intensity, gesture, new NotifyEvent(job.Id, kind, job.Label, text))
+        {
+            // One from someone else in the household is their words: found again by this, as their messages are.
+            ReplyId = job.SetBy is null ? null : job.Id,
+        }, ct);
     }
 
     /// <summary>

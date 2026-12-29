@@ -7,14 +7,16 @@ interface Props {
   tick: (id: string, got: boolean) => void;
   remove: (id: string) => void;
   clearGot: () => void;
+  share: (id: string) => void;
 }
 
 /**
  * The shopping list, under the familiar like the timers: what's still to get, ticked off as it's
  * got (by voice - "I got the milk" - or here), struck through until cleared. Empty, it's a link to
- * start one; the familiar fills it by voice too ("add milk").
+ * start one; the familiar fills it by voice too ("add milk"). People in a household have one between
+ * them; what's only on someone's own list says so, with a way to share it.
  */
-export function ShoppingPanel({ items, add, tick, remove, clearGot }: Props) {
+export function ShoppingPanel({ items, add, tick, remove, clearGot, share }: Props) {
   const [open, setOpen] = useState(false);
   const [text, setText] = useState('');
   const toGet = items.filter((i) => !i.gotAt).length;
@@ -47,7 +49,14 @@ export function ShoppingPanel({ items, add, tick, remove, clearGot }: Props) {
             <label>
               <input type="checkbox" checked={!!item.gotAt} onChange={(e) => tick(item.id, e.target.checked)} />
               <span>{item.text}</span>
+              {item.onlyYou && <small className="muted">only you</small>}
+              {item.addedBy && <small className="muted">{item.addedBy}</small>}
             </label>
+            {item.onlyYou && (
+              <button type="button" className="link" onClick={() => share(item.id)} aria-label={`Share ${item.text} with your household`}>
+                Share
+              </button>
+            )}
             <button type="button" className="link item-remove" onClick={() => remove(item.id)} aria-label={`Take ${item.text} off the list`}>
               ✕
             </button>

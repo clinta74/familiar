@@ -206,6 +206,13 @@ public sealed partial class HouseholdStore(IDbContextFactory<FamiliarDbContext> 
             throw new HouseholdException($"Only {members[0].Name}, who's been in it longest, can do that.");
         }
 
+        // The last to leave ends it, and keeps the shopping list: there's nobody else for it to belong to.
+        if (members.Count == 1)
+        {
+            await context.ShoppingItems.Where(i => i.HouseholdId == me.HouseholdId).ExecuteUpdateAsync(
+                i => i.SetProperty(x => x.AccountId, (Guid?)accountId).SetProperty(x => x.HouseholdId, (Guid?)null).SetProperty(x => x.AddedBy, (string?)null), ct);
+        }
+
         await context.HouseholdMembers.Where(m => m.AccountId == memberId && m.HouseholdId == me.HouseholdId).ExecuteDeleteAsync(ct);
         await context.Households
             .Where(h => h.Id == me.HouseholdId && !context.HouseholdMembers.Any(m => m.HouseholdId == h.Id))
@@ -235,19 +242,7 @@ public sealed partial class HouseholdStore(IDbContextFactory<FamiliarDbContext> 
     public async Task<IReadOnlyList<string>> SendAsync(Guid accountId, string to, string text, CancellationToken ct)
     {
         await using var context = await db.CreateDbContextAsync(ct);
-        var me = await MemberAsync(context, accountId, ct);
-        var others = await RecipientsAsync(context, accountId, ct);
-        var wanted = to.Trim();
-        var recipients = IsEveryone(wanted)
-            ? others
-            : [.. others.Where(m => string.Equals(m.Name, wanted, StringComparison.OrdinalIgnoreCase))];
-        if (recipients.Count == 0)
-        {
-            throw new HouseholdException(others.Count == 0
-                ? "There's nobody else in their household."
-                : $"There's no {wanted} in their household, only {string.Join(", ", others.Select(m => m.Name))}.");
-        }
-
+        var (me, recipients) = await ForAsync(context, accountId, to, ct);
         var now = clock.GetUtcNow();
         var hourAgo = now.AddHours(-1);
         if (await context.HouseholdMessages.CountAsync(m => m.FromAccountId == accountId && m.SentAt > hourAgo, ct) + recipients.Count > MaxPerHour)
@@ -266,6 +261,32 @@ public sealed partial class HouseholdStore(IDbContextFactory<FamiliarDbContext> 
         await context.SaveChangesAsync(ct);
         Poke();
         return [.. recipients.Select(m => m.Name)];
+    }
+
+    /// <summary>
+    /// Who <paramref name="to"/> means among the others in the household - one of them by name, or
+    /// <see cref="Everyone"/> - and who's asking.
+    /// </summary>
+    public async Task<(HouseholdMember Me, IReadOnlyList<HouseholdMember> Others)> ForAsync(Guid accountId, string to, CancellationToken ct)
+    {
+        await using var context = await db.CreateDbContextAsync(ct);
+        return await ForAsync(context, accountId, to, ct);
+    }
+
+    private static async Task<(HouseholdMember Me, IReadOnlyList<HouseholdMember> Others)> ForAsync(
+        FamiliarDbContext context, Guid accountId, string to, CancellationToken ct)
+    {
+        var me = await MemberAsync(context, accountId, ct);
+        var others = await RecipientsAsync(context, accountId, ct);
+        var wanted = to.Trim();
+        IReadOnlyList<HouseholdMember> meant = IsEveryone(wanted)
+            ? others
+            : [.. others.Where(m => string.Equals(m.Name, wanted, StringComparison.OrdinalIgnoreCase))];
+        return meant.Count > 0
+            ? (me, meant)
+            : throw new HouseholdException(others.Count == 0
+                ? "There's nobody else in their household."
+                : $"There's no {wanted} in their household, only {string.Join(", ", others.Select(m => m.Name))}.");
     }
 
     /// <summary>Who has a message waiting to be said.</summary>

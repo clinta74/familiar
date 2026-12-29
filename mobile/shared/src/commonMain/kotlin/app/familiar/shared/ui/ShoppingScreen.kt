@@ -1,5 +1,6 @@
 package app.familiar.shared.ui
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -33,7 +34,8 @@ import app.familiar.shared.ui.settings.Scrolling
 /**
  * The shopping list, for the shop: tick things off as they go in the basket, add what's been
  * forgotten. The familiar fills it by voice too ("add milk", "I got the bread"); either way it's the
- * same list on the website.
+ * same list on the website. People in a household have one between them; what's only on someone's own
+ * list says so, with a way to share it.
  */
 @Composable
 fun ShoppingScreen(session: FamiliarSession, onBack: () -> Unit) {
@@ -74,13 +76,18 @@ fun ShoppingScreen(session: FamiliarSession, onBack: () -> Unit) {
                         val got = item.gotAt != null
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                             Checkbox(checked = got, onCheckedChange = { checked -> session.changeShopping { session.api.tickShopping(item.id, checked) } })
-                            Text(
-                                item.text,
-                                style = MaterialTheme.typography.bodyLarge,
-                                textDecoration = if (got) TextDecoration.LineThrough else null,
-                                color = if (got) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.weight(1f),
-                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    item.text,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    textDecoration = if (got) TextDecoration.LineThrough else null,
+                                    color = if (got) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                                )
+                                if (item.onlyYou) Muted("only you") else item.addedBy?.let { Muted(it) }
+                            }
+                            if (item.onlyYou) {
+                                TextButton(onClick = { session.changeShopping { session.api.shareShopping(item.id) } }) { Text("Share") }
+                            }
                             TextButton(onClick = { session.changeShopping { session.api.removeShopping(item.id) } }) { Text("✕") }
                         }
                     }

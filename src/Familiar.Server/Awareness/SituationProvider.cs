@@ -116,7 +116,7 @@ public sealed class SituationProvider(
             .Take(4)
             .Select(j => j.Kind == JobKind.Timer
                 ? $"{(j.Label.Length > 0 ? j.Label + " timer" : "a timer")}, {Spoken.Remaining(j.DueAt - now)} left"
-                : $"a reminder to {j.Label.TrimEnd('.')} {Spoken.When(j.DueAt, zone, now)}")
+                : $"a reminder {(j.SetBy is { } from ? $"from {from} " : "")}to {j.Label.TrimEnd('.')} {Spoken.When(j.DueAt, zone, now)}")
             .ToList();
         soon |= pending.Any(j => j.Kind == JobKind.Reminder && j.DueAt - now < Soon);
         if (running.Count > 0)

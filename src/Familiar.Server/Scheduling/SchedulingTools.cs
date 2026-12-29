@@ -3,6 +3,8 @@ using System.Text.Json.Nodes;
 using Familiar.Agent.Tools;
 using Familiar.Domain.Scheduling;
 using Familiar.Domain.Tools;
+using Familiar.Server.Households;
+using Familiar.Server.Tools;
 
 namespace Familiar.Server.Scheduling;
 
@@ -81,9 +83,12 @@ public sealed class SetTimerTool(Scheduler scheduler) : ITool
     }
 }
 
-/// <summary>create_reminder: something to be told at a time.</summary>
-public sealed class CreateReminderTool(Scheduler scheduler) : ITool
+/// <summary>create_reminder: something to be told at a time - the user, or someone in their household.</summary>
+public sealed class CreateReminderTool(Scheduler scheduler, HouseholdStore households) : ITool, IHouseholdTool
 {
+    /// <summary>For the user themself, among the names a reminder can be for.</summary>
+    private const string Me = "me";
+
     public static readonly TimeSpan MaxAhead = TimeSpan.FromDays(366);
 
     private static readonly string[] Formats =
@@ -94,13 +99,40 @@ public sealed class CreateReminderTool(Scheduler scheduler) : ITool
     public ToolDefinition Definition { get; } = new(
         "create_reminder",
         "Remind the user about something at a time. Give either the local time it's due, or how many minutes from now.",
-        ToolSchema.Object(
-            ["text"],
-            ("text", ToolSchema.String("What to remind them of, e.g. \"call Mum\".")),
-            ("time", ToolSchema.String("When, in the user's local time: a day and time like \"tomorrow 09:00\" or \"Tuesday 15:00\", \"HH:MM\" for the next time it's that time, or \"YYYY-MM-DDTHH:MM\".")),
-            ("in_minutes", ToolSchema.Integer("Or: how many minutes from now.")),
-            ("alarm", ToolSchema.Boolean("True when it should ring until dismissed, like an alarm clock: waking up (\"wake me at 7\") or anything they say must not be missed."))),
+        ToolSchema.Object(["text"], Parameters()),
         ToolRisk.WriteOwn);
+
+    /// <summary>As someone who lives with others is offered it: with who it's for.</summary>
+    public ToolDefinition ForHousehold(IReadOnlyList<string> names)
+    {
+        var others = names.Skip(1).ToList();
+        return others.Count == 0
+            ? Definition
+            : new ToolDefinition(
+                "create_reminder",
+                $"Remind the user, or someone they live with ({string.Join(", ", others)}), about something at a time. " +
+                "Give either the local time it's due, or how many minutes from now.",
+                ToolSchema.Object(["text"],
+                [
+                    .. Parameters(),
+                    ("who", ToolSchema.Enum(
+                        $"Who to remind: \"{Me}\" for the user, which it is if left out; a name (\"remind {others[0]} to…\"); or \"{HouseholdStore.Everyone}\", the user too.",
+                        [Me, .. others, HouseholdStore.Everyone])),
+                ]),
+                ToolRisk.WriteOwn);
+    }
+
+    private static (string Name, JsonObject Schema)[] Parameters() =>
+    [
+        ("text", ToolSchema.String("What to remind them of, e.g. \"call Mum\".")),
+        ("time", ToolSchema.String("When, in the user's local time: a day and time like \"tomorrow 09:00\" or \"Tuesday 15:00\", \"HH:MM\" for the next time it's that time, or \"YYYY-MM-DDTHH:MM\".")),
+        ("in_minutes", ToolSchema.Integer("Or: how many minutes from now.")),
+        ("alarm", ToolSchema.Boolean("True when it should ring until dismissed, like an alarm clock: waking up (\"wake me at 7\") or anything they say must not be missed.")),
+    ];
+
+    /// <summary>Who it's for, when that isn't only the user.</summary>
+    private static string? Who(JsonObject arguments) =>
+        ToolArgs.String(arguments, "who")?.Trim() is { Length: > 0 } who && !who.Equals(Me, StringComparison.OrdinalIgnoreCase) ? who : null;
 
     /// <summary>For the question asked first (BACKLOG item 44): "Set a reminder "call Mum" for 18:00".</summary>
     public string Describe(JsonObject arguments)
@@ -110,7 +142,7 @@ public sealed class CreateReminderTool(Scheduler scheduler) : ITool
         var when = ToolArgs.Number(arguments, "in_minutes") is { } minutes and > 0
             ? $" in {Spoken.Duration((int)Math.Round(minutes * 60))}"
             : ToolArgs.String(arguments, "time") is { } time ? $" for {time}" : "";
-        return $"Set {what}{text}{when}";
+        return $"Set {what}{text}{when}{(Who(arguments) is { } who ? $", for {who}" : "")}";
     }
 
     public async Task<ToolResult> InvokeAsync(ToolContext context, JsonObject arguments, CancellationToken ct)
@@ -144,6 +176,11 @@ public sealed class CreateReminderTool(Scheduler scheduler) : ITool
             return ToolResult.Failure("Reminders can be at most a year ahead.");
         }
 
+        if (Who(arguments) is { } who)
+        {
+            return await ForOthersAsync(context, who, text, due, ct);
+        }
+
         var job = await scheduler.AddAsync(new ScheduledJob
         {
             AccountId = context.AccountId,
@@ -163,6 +200,62 @@ public sealed class CreateReminderTool(Scheduler scheduler) : ITool
         return ToolResult.Success(
             new JsonObject { ["ok"] = true, ["reminder"] = new JsonObject { ["text"] = text, ["when"] = Spoken.When(due, context.Zone, context.Now) } },
             $"Reminder: {text}, {Spoken.When(due, context.Zone, context.Now, relative: false)}");
+    }
+
+    /// <summary>
+    /// One each for whoever it's for, on their own list, where they can cancel it. Never an alarm:
+    /// ringing until it's dismissed is for their own phone's owner to ask of it.
+    /// </summary>
+    private async Task<ToolResult> ForOthersAsync(ToolContext context, string who, string text, DateTimeOffset due, CancellationToken ct)
+    {
+        Domain.Households.HouseholdMember me;
+        IReadOnlyList<Domain.Households.HouseholdMember> others;
+        try
+        {
+            (me, others) = await households.ForAsync(context.AccountId, who, ct);
+        }
+        catch (HouseholdException exception)
+        {
+            return ToolResult.Failure(exception.Message, "Not set");
+        }
+
+        var reminded = new List<string>();
+        var full = new List<string>();
+        foreach (var member in HouseholdStore.IsEveryone(who) ? [me, .. others] : others)
+        {
+            var theirs = member.AccountId != context.AccountId;
+            var added = await scheduler.AddAsync(new ScheduledJob
+            {
+                AccountId = member.AccountId,
+                Kind = JobKind.Reminder,
+                Label = text,
+                DueAt = due,
+                TimeZone = context.Zone.Id,
+                SetByAccountId = context.AccountId,
+                SetBy = theirs ? me.Name : null,
+                CreatedAt = context.Now,
+            }, ct);
+            (added is null ? full : reminded).Add(theirs ? member.Name : "the user");
+        }
+
+        if (reminded.Count == 0)
+        {
+            return ToolResult.Failure($"{string.Join(", ", full)} already has as many reminders as fit. Nothing was set.", "Not set");
+        }
+
+        var when = Spoken.When(due, context.Zone, context.Now);
+        var result = new JsonObject
+        {
+            ["ok"] = true,
+            ["reminder"] = new JsonObject { ["text"] = text, ["when"] = when, ["for"] = string.Join(", ", reminded) },
+        };
+        if (full.Count > 0)
+        {
+            result["not_for"] = $"{string.Join(", ", full)}: they already have as many reminders as fit.";
+        }
+
+        var names = string.Join(", ", reminded.Select(n => n == "the user" ? "you" : n));
+        return ToolResult.Success(result, $"Reminder for {names}: {text}, {Spoken.When(due, context.Zone, context.Now, relative: false)}");
     }
 
     /// <summary>
@@ -222,7 +315,7 @@ public sealed class ListScheduledTool(Scheduler scheduler) : ITool
 {
     public ToolDefinition Definition { get; } = new(
         "list_scheduled",
-        "List the user's running timers and upcoming reminders.",
+        "List the user's running timers and upcoming reminders, and any they've set for people they live with.",
         ToolSchema.Object(),
         ToolRisk.Read);
 
@@ -245,13 +338,31 @@ public sealed class ListScheduledTool(Scheduler scheduler) : ITool
             }
             else
             {
-                reminders.Add(new JsonObject { ["text"] = job.Label, ["when"] = Spoken.When(job.DueAt, context.Zone, context.Now) });
+                var reminder = new JsonObject { ["text"] = job.Label, ["when"] = Spoken.When(job.DueAt, context.Zone, context.Now) };
+                if (job.SetBy is { } from)
+                {
+                    reminder["from"] = from;
+                }
+
+                reminders.Add(reminder);
             }
         }
 
+        var result = new JsonObject { ["ok"] = true, ["timers"] = timers, ["reminders"] = reminders };
+        var forOthers = await scheduler.SetForOthersAsync(context.AccountId, ct);
+        if (forOthers.Count > 0)
+        {
+            result["reminders_for_others"] = new JsonArray([.. forOthers.GroupBy(o => (o.Job.Label, o.Job.DueAt)).Select(g => (JsonNode)new JsonObject
+            {
+                ["for"] = string.Join(", ", g.Select(o => o.For)),
+                ["text"] = g.Key.Label,
+                ["when"] = Spoken.When(g.Key.DueAt, context.Zone, context.Now),
+            })]);
+        }
+
         return ToolResult.Success(
-            new JsonObject { ["ok"] = true, ["timers"] = timers, ["reminders"] = reminders },
-            pending.Count switch
+            result,
+            (pending.Count + forOthers.Count) switch
             {
                 0 => "Nothing scheduled",
                 1 => "1 thing scheduled",
@@ -265,7 +376,7 @@ public sealed class CancelScheduledTool(Scheduler scheduler) : ITool
 {
     public ToolDefinition Definition { get; } = new(
         "cancel_scheduled",
-        "Cancel a running timer or an upcoming reminder.",
+        "Cancel a running timer or an upcoming reminder, one the user set for someone they live with too.",
         ToolSchema.Object(
             ("kind", ToolSchema.Enum("Which sort to cancel.", "timer", "reminder")),
             ("label", ToolSchema.String("Words from its label or text, to say which one. Leave out if there's only one.")),
@@ -291,8 +402,17 @@ public sealed class CancelScheduledTool(Scheduler scheduler) : ITool
         };
 
         var label = ToolArgs.Label(arguments, "label");
-        var matches = (await scheduler.PendingAsync(context.AccountId, kind, ct))
-            .Where(j => label is null || j.Label.Contains(label, StringComparison.OrdinalIgnoreCase))
+        var all = ToolArgs.Bool(arguments, "all") == true;
+        var own = await scheduler.PendingAsync(context.AccountId, kind, ct);
+
+        // "Cancel all my reminders" is their own; another's needs saying which.
+        var others = kind == JobKind.Timer || (all && label is null) ? [] : await scheduler.SetForOthersAsync(context.AccountId, ct);
+
+        // One set for everyone is one to the person who set it: cancelled for each of them together.
+        var matches = own.Select(j => (Job: j, For: (string?)null)).Concat(others.Select(o => (o.Job, For: (string?)o.For)))
+            .Where(m => label is null || m.Job.Label.Contains(label, StringComparison.OrdinalIgnoreCase) || string.Equals(m.For, label, StringComparison.OrdinalIgnoreCase))
+            .GroupBy(m => m.Job.SetByAccountId == context.AccountId ? (m.Job.Label, m.Job.DueAt, Guid.Empty) : (m.Job.Label, m.Job.DueAt, m.Job.Id))
+            .Select(g => g.ToList())
             .ToList();
 
         var noun = kind switch
@@ -307,28 +427,31 @@ public sealed class CancelScheduledTool(Scheduler scheduler) : ITool
             return ToolResult.Failure(label is null ? $"There's no {noun} to cancel." : $"There's no {noun} matching \"{label}\".");
         }
 
-        if (matches.Count > 1 && ToolArgs.Bool(arguments, "all") != true)
+        if (matches.Count > 1 && !all)
         {
-            var labels = new JsonArray([.. matches.Select(j => (JsonNode)JsonValue.Create(Describe(j, context))!)]);
+            var labels = new JsonArray([.. matches.Select(m => (JsonNode)JsonValue.Create(Describe(m, context))!)]);
             return new ToolResult(false,
                 new JsonObject { ["ok"] = false, ["error"] = "More than one matches. Ask the user which one.", ["matches"] = labels },
                 null);
         }
 
-        foreach (var job in matches)
+        foreach (var (job, _) in matches.SelectMany(m => m))
         {
-            await scheduler.CancelAsync(context.AccountId, job.Id, ct);
+            await scheduler.CancelAsync(job.AccountId, job.Id, ct);
         }
 
         var cancelled = matches.Count == 1 ? Describe(matches[0], context) : $"{matches.Count} {noun}s";
         return ToolResult.Success(new JsonObject { ["ok"] = true, ["cancelled"] = cancelled }, $"Cancelled: {cancelled}");
     }
 
-    private static string Describe(ScheduledJob job, ToolContext context)
+    private static string Describe(IReadOnlyList<(ScheduledJob Job, string? For)> same, ToolContext context)
     {
+        var job = same[0].Job;
+        var others = same.Where(s => s.For is not null).Select(s => s.For!).ToList();
+        var whose = others.Count == 0 ? "" : $" for {string.Join(", ", same.Any(s => s.For is null) ? ["you", .. others] : others)}";
         var name = job.Kind == JobKind.Timer
             ? job.Label.Length > 0 ? $"{job.Label} timer" : $"{Spoken.Duration(job.DurationSeconds ?? 0)} timer"
-            : $"reminder to {job.Label}";
+            : $"reminder{whose} to {job.Label}";
         return $"{name} ({Spoken.When(job.DueAt, context.Zone, context.Now, relative: false)})";
     }
 }

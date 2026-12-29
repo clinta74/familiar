@@ -67,6 +67,8 @@ export const conversationApi = {
   addShopping: (text: string) => api<ShoppingItemView[]>('/api/shopping', { body: { text } satisfies ShoppingItemRequest }),
   tickShopping: (id: string, got: boolean) =>
     api<ShoppingItemView>(`/api/shopping/${encodeURIComponent(id)}`, { method: 'PUT', body: { got } satisfies ShoppingTickRequest }),
+  /** Puts something only you see on the household's list. */
+  shareShopping: (id: string) => api<ShoppingItemView[]>(`/api/shopping/${encodeURIComponent(id)}/share`, { method: 'POST' }),
   removeShopping: (id: string) => api<void>(`/api/shopping/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   clearShopping: (everything = false) => api<void>(`/api/shopping${everything ? '?everything=true' : ''}`, { method: 'DELETE' }),
 

@@ -19,6 +19,8 @@ internal sealed class ScheduledJobConfiguration : IEntityTypeConfiguration<Sched
         builder.Property(j => j.Status).HasConversion<string>().HasMaxLength(16);
         builder.Property(j => j.Label).HasMaxLength(ScheduledJob.MaxLabelLength).IsRequired();
         builder.Property(j => j.TimeZone).HasMaxLength(64);
+        builder.HasOne<Account>().WithMany().HasForeignKey(j => j.SetByAccountId).OnDelete(DeleteBehavior.SetNull);
+        builder.Property(j => j.SetBy).HasMaxLength(Domain.Households.HouseholdMember.MaxName);
 
         // The scheduler's question is always "what's pending, soonest first".
         builder.HasIndex(j => new { j.Status, j.DueAt });

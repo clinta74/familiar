@@ -143,6 +143,9 @@ public static class Spoken
         {
             JobKind.Timer when lateBy is null => $"Your {TimerName(job)} is done!",
             JobKind.Timer => $"Your {TimerName(job)} went off while I was away, about {lateBy} ago.",
+            _ when job.SetBy is { } from => lateBy is null
+                ? $"Reminder from {from}: {job.Label}."
+                : $"Sorry, I was away when this was due {lateBy} ago - a reminder from {from}: {job.Label}.",
             _ when lateBy is null => $"Here's your reminder: {job.Label}.",
             _ => $"Sorry, I was away when this was due {lateBy} ago - here's your reminder: {job.Label}.",
         };

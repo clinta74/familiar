@@ -2,7 +2,8 @@ namespace Familiar.Domain.Households;
 
 /// <summary>
 /// The people who live together, each with an account and a familiar of their own (BACKLOG item 46).
-/// What they share hangs off it: sending each other messages, and the family calendar.
+/// What they share hangs off it: sending each other messages, the family calendar
+/// and the shopping list.
 /// </summary>
 public sealed class Household
 {

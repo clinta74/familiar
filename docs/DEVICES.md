@@ -118,7 +118,12 @@ a password.
   Something that's one person's has their name on it ("Alex: Dentist"), so nobody is told it's theirs.
   Only events they ask to go there do; people's own calendars stay theirs. It's Familiar's own, so it
   isn't in Google or a phone's calendar.
-- **Reminders** for one person or for everyone, and one shopping list. Next.
+- **Reminders - built.** "Remind Sam to take the bins out at eight" or "remind everyone…": each person gets
+  their own, on their list and their phone, marked with who it's from. They can cancel theirs, and whoever set it can
+  cancel it for everyone. It notifies; only the person themself can set an alarm that rings on their phone.
+- **One shopping list - built.** What anyone in the household adds is on it, and it changes live for
+  everyone. "Just for me" keeps something off it, like a present. What someone had on their own list before
+  stays theirs alone, marked "only you", until they share that item or add it again.
 
 What someone else wrote is outside text to the familiar it's delivered to, like a look-up's: said word
 for word, and never an instruction. For the next two replies, remembering, the shopping list and the like
@@ -165,7 +170,7 @@ haven't agreed to be remembered; "remember that the bins go out on Tuesday" stil
 | Phase | What | Done when |
 |---|---|---|
 | **0. Prove it** - under way | The speaker program, on the Pi 2B (`pi-familiar`): first with a USB headset, then a room microphone | It answers in the familiar's voice, and there are numbers for: time to first words, words heard right at 1, 3 and 5 m, false wake-ups in a day, the GPU memory a better speech-to-text model needs |
-| **1. Households** - messages and calendar built | Joining one; messages, the family calendar, shared reminders and list | Used between two phones. Needs no speaker, so it can go before phase 0 is finished |
+| **1. Households** - built | Joining one; messages, the family calendar, shared reminders and list | Used between two phones. Needs no speaker, so it can go before phase 0 is finished |
 | **2. Speakers on the server** | Room devices, a conversation per device, the limits in §5, the Settings page | Two speakers hold two conversations at once, and phones work as before |
 | **3. One box** | A Zero 2 W, microphone and speaker in one case | The kitchen speaker is in daily use for a week |
 | **4. Behaving like part of the house** | "The light" means this room's; timers ring where they were set; announcements to a room or everywhere; quiet hours; plain commands tried on Assist before the model | "Lights off" feels as quick as Home Assistant's |

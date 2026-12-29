@@ -25,6 +25,23 @@ public sealed class SchedulerStore(IDbContextFactory<FamiliarDbContext> factory)
             .ToListAsync(ct);
     }
 
+    /// <summary>
+    /// Pending reminders the account set for others, soonest first, with who each is for: only while
+    /// they're in the same household, so leaving one gives up any say over them.
+    /// </summary>
+    public async Task<IReadOnlyList<(ScheduledJob Job, string For)>> SetForOthersAsync(Guid accountId, CancellationToken ct)
+    {
+        await using var db = await factory.CreateDbContextAsync(ct);
+        var found = await (
+            from j in db.ScheduledJobs.AsNoTracking()
+            join m in db.HouseholdMembers on j.AccountId equals m.AccountId
+            where j.SetByAccountId == accountId && j.AccountId != accountId && j.Status == JobStatus.Pending
+                && db.HouseholdMembers.Any(me => me.AccountId == accountId && me.HouseholdId == m.HouseholdId)
+            orderby j.DueAt, m.JoinedAt
+            select new { Job = j, m.Name }).ToListAsync(ct);
+        return [.. found.Select(f => (f.Job, f.Name))];
+    }
+
     public async Task<bool> CancelAsync(Guid accountId, Guid jobId, CancellationToken ct)
     {
         await using var db = await factory.CreateDbContextAsync(ct);

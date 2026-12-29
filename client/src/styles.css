@@ -505,6 +505,12 @@ button.link:hover:not(:disabled) {
   white-space: nowrap;
 }
 
+/* A reminder is read, and may end with who it's from. */
+.job.reminder .job-label {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .job-when {
   font-variant-numeric: tabular-nums;
   color: var(--muted);
@@ -1691,7 +1697,9 @@ pre.snippet {
 
 .shopping li {
   display: grid;
-  grid-template-columns: 1fr auto;
+  grid-template-columns: 1fr;
+  grid-auto-flow: column;
+  grid-auto-columns: auto;
   align-items: center;
   gap: 8px;
 }

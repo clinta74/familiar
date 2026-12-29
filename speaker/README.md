@@ -64,7 +64,12 @@ change those two. If the name isn't found, try `pi-familiar.local`, or its addre
    systemctl --user enable --now familiar-speaker
    sudo loginctl enable-linger $USER
    ```
-   Its log: `journalctl --user -u familiar-speaker -f`
+   Its log: `sudo journalctl _SYSTEMD_USER_UNIT=familiar-speaker.service -f`
+
+   (`journalctl --user` says "No journal files were found" on Raspberry Pi OS, which keeps its log in memory
+   to spare the SD card. So the log also starts again whenever the Pi does.) How often it's woken since then:
+   `sudo journalctl _SYSTEMD_USER_UNIT=familiar-speaker.service | grep -c Woken`. That counts real
+   questions too. Run by hand, it prints to the terminal instead, and nothing's in the log.
 
 ## Choosing the microphone and speaker
 

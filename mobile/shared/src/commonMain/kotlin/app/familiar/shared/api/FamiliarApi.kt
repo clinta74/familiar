@@ -250,6 +250,9 @@ class FamiliarApi(
 
     suspend fun tickShopping(id: String, got: Boolean): ShoppingItemView = put("api/shopping/$id", ShoppingTickRequest(got))
 
+    /** Puts something only you see on the household's list. */
+    suspend fun shareShopping(id: String): List<ShoppingItemView> = call { http.post("api/shopping/$id/share") }
+
     suspend fun removeShopping(id: String) = delete("api/shopping/$id")
 
     /** What's been got goes; the rest stays. */

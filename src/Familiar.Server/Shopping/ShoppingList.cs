@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using Familiar.Agent.Tools;
+using Familiar.Domain.Households;
 using Familiar.Domain.Shopping;
 using Familiar.Domain.Tools;
 using Familiar.Persistence;
@@ -14,9 +15,16 @@ namespace Familiar.Server.Shopping;
 /// <param name="Text">What to get.</param>
 /// <param name="AddedAt">When it went on the list.</param>
 /// <param name="GotAt">When it was ticked off; null while it's still to get.</param>
-public sealed record ShoppingItemView(Guid Id, string Text, DateTimeOffset AddedAt, DateTimeOffset? GotAt)
+/// <param name="AddedBy">Who put it on the household's list, if someone else did.</param>
+/// <param name="OnlyYou">They share a list with their household, and this isn't on it: the others don't see it.</param>
+public sealed record ShoppingItemView(Guid Id, string Text, DateTimeOffset AddedAt, DateTimeOffset? GotAt, string? AddedBy = null, bool OnlyYou = false)
 {
-    public static ShoppingItemView From(ShoppingItem item) => new(item.Id, item.Text, item.AddedAt, item.GotAt);
+    /// <param name="item">The item.</param>
+    /// <param name="viewer">Who's looking, if they're in a household.</param>
+    public static ShoppingItemView From(ShoppingItem item, HouseholdMember? viewer) => new(
+        item.Id, item.Text, item.AddedAt, item.GotAt,
+        string.Equals(item.AddedBy, viewer?.Name, StringComparison.OrdinalIgnoreCase) ? null : item.AddedBy,
+        viewer is not null && item.HouseholdId is null);
 }
 
 /// <summary>The shopping list as it is now, to every open tab and app, whenever it changes.</summary>
@@ -30,32 +38,67 @@ public sealed record ShoppingItemRequest(string? Text);
 public sealed record ShoppingTickRequest(bool Got);
 
 /// <summary>
-/// The account's shopping list: what the shopping_list tool, the website and the app all change, each
-/// change sent to every open client as a <see cref="ShoppingEvent"/>.
+/// The shopping list: what the shopping_list tool, the website and the app all change, each change sent
+/// to every open client as a <see cref="ShoppingEvent"/>. People in a household have one between them
+/// (BACKLOG item 46): what any of them adds is on it, unless they say it's just for them - a present.
+/// What someone had on their own list before stays only theirs until they share it, or add it again.
 /// </summary>
 public sealed class ShoppingList(IDbContextFactory<FamiliarDbContext> db, ConversationHub hub, TimeProvider clock)
 {
+    /// <summary>Everything the account sees: the household's list, and its own.</summary>
     public async Task<IReadOnlyList<ShoppingItem>> ListAsync(Guid accountId, CancellationToken ct)
     {
         await using var context = await db.CreateDbContextAsync(ct);
-        return Ordered(await context.ShoppingItems.AsNoTracking().Where(i => i.AccountId == accountId).ToListAsync(ct));
+        return Ordered(await Seen(context, accountId).AsNoTracking().ToListAsync(ct));
     }
+
+    public async Task<IReadOnlyList<ShoppingItemView>> ViewAsync(Guid accountId, CancellationToken ct)
+    {
+        await using var context = await db.CreateDbContextAsync(ct);
+        var me = await MemberAsync(context, accountId, ct);
+        return [.. Ordered(await Seen(context, accountId).AsNoTracking().ToListAsync(ct)).Select(i => ShoppingItemView.From(i, me))];
+    }
+
+    private static IQueryable<ShoppingItem> Seen(FamiliarDbContext context, Guid accountId) =>
+        context.ShoppingItems.Where(i => i.AccountId == accountId
+            || context.HouseholdMembers.Any(m => m.AccountId == accountId && m.HouseholdId == i.HouseholdId));
+
+    private static Task<HouseholdMember?> MemberAsync(FamiliarDbContext context, Guid accountId, CancellationToken ct) =>
+        context.HouseholdMembers.AsNoTracking().FirstOrDefaultAsync(m => m.AccountId == accountId, ct);
+
+    private static void Share(ShoppingItem item, HouseholdMember by) =>
+        (item.AccountId, item.HouseholdId, item.AddedBy) = (null, by.HouseholdId, by.Name);
 
     /// <summary>
     /// Puts things on the list: what's there already, still to get, isn't added twice; what was
-    /// ticked off goes back to get.
+    /// ticked off goes back to get. On the household's list, for someone in one, unless it's
+    /// <paramref name="justTheirs"/>.
     /// </summary>
-    public async Task<(IReadOnlyList<string> Added, IReadOnlyList<string> Already)> AddAsync(Guid accountId, IEnumerable<string> texts, CancellationToken ct)
+    public async Task<(IReadOnlyList<string> Added, IReadOnlyList<string> Already)> AddAsync(
+        Guid accountId, IEnumerable<string> texts, CancellationToken ct, bool justTheirs = false)
     {
         await using var context = await db.CreateDbContextAsync(ct);
-        var items = await context.ShoppingItems.Where(i => i.AccountId == accountId).ToListAsync(ct);
+        var me = await MemberAsync(context, accountId, ct);
+        var sharing = me is not null && !justTheirs;
+
+        // The household's first, so what's on both is found there. Kept to themself, only their own counts.
+        var items = (await Seen(context, accountId).ToListAsync(ct))
+            .Where(i => !justTheirs || i.HouseholdId is null)
+            .OrderBy(i => i.HouseholdId is null)
+            .ToList();
         var added = new List<string>();
         var already = new List<string>();
         foreach (var text in texts.Select(Clean).Where(t => t.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase))
         {
             if (items.FirstOrDefault(i => Same(i.Text, text)) is { } existing)
             {
-                if (existing.GotAt is null)
+                var share = sharing && existing.HouseholdId is null;
+                if (share)
+                {
+                    Share(existing, me!);
+                }
+
+                if (existing.GotAt is null && !share)
                 {
                     already.Add(existing.Text);
                     continue;
@@ -66,12 +109,17 @@ public sealed class ShoppingList(IDbContextFactory<FamiliarDbContext> db, Conver
                 continue;
             }
 
-            if (items.Count >= ShoppingItem.MaxPerAccount)
+            if (items.Count(i => i.HouseholdId is not null == sharing) >= ShoppingItem.MaxPerList)
             {
                 break;
             }
 
             var item = new ShoppingItem { AccountId = accountId, Text = text, AddedAt = clock.GetUtcNow() };
+            if (sharing)
+            {
+                Share(item, me!);
+            }
+
             context.ShoppingItems.Add(item);
             items.Add(item);
             added.Add(text);
@@ -94,18 +142,18 @@ public sealed class ShoppingList(IDbContextFactory<FamiliarDbContext> db, Conver
     public async Task<int> ClearAsync(Guid accountId, bool everything, CancellationToken ct)
     {
         await using var context = await db.CreateDbContextAsync(ct);
-        var cleared = await context.ShoppingItems
-            .Where(i => i.AccountId == accountId && (everything || i.GotAt != null))
+        var cleared = await Seen(context, accountId)
+            .Where(i => everything || i.GotAt != null)
             .ExecuteDeleteAsync(ct);
         await PublishAsync(accountId, ct);
         return cleared;
     }
 
     /// <summary>One item, ticked or not, by id (the website and the app).</summary>
-    public async Task<ShoppingItem?> SetGotAsync(Guid accountId, Guid id, bool got, CancellationToken ct)
+    public async Task<ShoppingItemView?> SetGotAsync(Guid accountId, Guid id, bool got, CancellationToken ct)
     {
         await using var context = await db.CreateDbContextAsync(ct);
-        if (await context.ShoppingItems.FirstOrDefaultAsync(i => i.Id == id && i.AccountId == accountId, ct) is not { } item)
+        if (await Seen(context, accountId).FirstOrDefaultAsync(i => i.Id == id, ct) is not { } item)
         {
             return null;
         }
@@ -113,13 +161,32 @@ public sealed class ShoppingList(IDbContextFactory<FamiliarDbContext> db, Conver
         item.GotAt = got ? item.GotAt ?? clock.GetUtcNow() : null;
         await context.SaveChangesAsync(ct);
         await PublishAsync(accountId, ct);
-        return item;
+        return ShoppingItemView.From(item, await MemberAsync(context, accountId, ct));
+    }
+
+    /// <summary>
+    /// Puts one thing only they see on the household's list; false if there's no such thing, or no
+    /// household. One at a time, never all: a present is among them.
+    /// </summary>
+    public async Task<bool> ShareAsync(Guid accountId, Guid id, CancellationToken ct)
+    {
+        await using var context = await db.CreateDbContextAsync(ct);
+        if (await MemberAsync(context, accountId, ct) is not { } me
+            || await context.ShoppingItems.FirstOrDefaultAsync(i => i.Id == id && i.AccountId == accountId, ct) is not { } item)
+        {
+            return false;
+        }
+
+        Share(item, me);
+        await context.SaveChangesAsync(ct);
+        await PublishAsync(accountId, ct);
+        return true;
     }
 
     public async Task<bool> DeleteAsync(Guid accountId, Guid id, CancellationToken ct)
     {
         await using var context = await db.CreateDbContextAsync(ct);
-        var deleted = await context.ShoppingItems.Where(i => i.Id == id && i.AccountId == accountId).ExecuteDeleteAsync(ct) > 0;
+        var deleted = await Seen(context, accountId).Where(i => i.Id == id).ExecuteDeleteAsync(ct) > 0;
         if (deleted)
         {
             await PublishAsync(accountId, ct);
@@ -150,7 +217,7 @@ public sealed class ShoppingList(IDbContextFactory<FamiliarDbContext> db, Conver
         Guid accountId, IEnumerable<string> said, Action<FamiliarDbContext, ShoppingItem> change, CancellationToken ct)
     {
         await using var context = await db.CreateDbContextAsync(ct);
-        var items = await context.ShoppingItems.Where(i => i.AccountId == accountId).ToListAsync(ct);
+        var items = await Seen(context, accountId).ToListAsync(ct);
         var done = new List<string>();
         var notFound = new List<string>();
         foreach (var text in said.Select(Clean).Where(t => t.Length > 0))
@@ -178,10 +245,18 @@ public sealed class ShoppingList(IDbContextFactory<FamiliarDbContext> db, Conver
         return (done, notFound);
     }
 
-    private async Task PublishAsync(Guid accountId, CancellationToken ct)
+    /// <summary>The list as each person who shares it sees it, wherever they have it open: it's a trip round the shop for two.</summary>
+    public async Task PublishAsync(Guid accountId, CancellationToken ct)
     {
-        var items = await ListAsync(accountId, ct);
-        hub.For(accountId).Publish(EventTypes.Shopping, new ShoppingEvent([.. items.Select(ShoppingItemView.From)]));
+        await using var context = await db.CreateDbContextAsync(ct);
+        var sharing = await context.HouseholdMembers
+            .Where(m => context.HouseholdMembers.Any(me => me.AccountId == accountId && me.HouseholdId == m.HouseholdId))
+            .Select(m => m.AccountId)
+            .ToListAsync(ct);
+        foreach (var id in sharing.Count > 0 ? sharing : [accountId])
+        {
+            hub.For(id).Publish(EventTypes.Shopping, new ShoppingEvent(await ViewAsync(id, ct)));
+        }
     }
 
     private static List<ShoppingItem> Ordered(List<ShoppingItem> items) =>
@@ -220,7 +295,7 @@ public static class ShoppingEndpoints
         var group = routes.MapGroup("/api/shopping").RequireAuthorization();
 
         group.MapGet("/", async (HttpContext http, ShoppingList list, CancellationToken ct) =>
-            (await list.ListAsync(http.User.AccountId()!.Value, ct)).Select(ShoppingItemView.From).ToList());
+            await list.ViewAsync(http.User.AccountId()!.Value, ct));
 
         group.MapPost("/", async (ShoppingItemRequest request, HttpContext http, ShoppingList list, CancellationToken ct) =>
         {
@@ -231,13 +306,20 @@ public static class ShoppingEndpoints
 
             var accountId = http.User.AccountId()!.Value;
             await list.AddAsync(accountId, [request.Text], ct);
-            return Results.Ok((await list.ListAsync(accountId, ct)).Select(ShoppingItemView.From).ToList());
+            return Results.Ok(await list.ViewAsync(accountId, ct));
         });
 
         group.MapPut("/{id:guid}", async (Guid id, ShoppingTickRequest request, HttpContext http, ShoppingList list, CancellationToken ct) =>
             await list.SetGotAsync(http.User.AccountId()!.Value, id, request.Got, ct) is { } item
-                ? Results.Ok(ShoppingItemView.From(item))
+                ? Results.Ok(item)
                 : Results.NotFound());
+
+        // From their own list onto the household's.
+        group.MapPost("/{id:guid}/share", async (Guid id, HttpContext http, ShoppingList list, CancellationToken ct) =>
+        {
+            var accountId = http.User.AccountId()!.Value;
+            return await list.ShareAsync(accountId, id, ct) ? Results.Ok(await list.ViewAsync(accountId, ct)) : Results.NotFound();
+        });
 
         group.MapDelete("/{id:guid}", async (Guid id, HttpContext http, ShoppingList list, CancellationToken ct) =>
             await list.DeleteAsync(http.User.AccountId()!.Value, id, ct) ? Results.NoContent() : Results.NotFound());
@@ -256,20 +338,37 @@ public static class ShoppingEndpoints
 /// got the milk", "take the bread off", "clear the list". One tool rather than five: every tool's
 /// description is in every prompt.
 /// </summary>
-public sealed class ShoppingListTool(ShoppingList list) : ITool, IRiskPerCall
+public sealed class ShoppingListTool(ShoppingList list) : ITool, IRiskPerCall, IHouseholdTool
 {
     private static readonly string[] Actions = ["add", "show", "got", "remove", "clear"];
 
     public ToolDefinition Definition { get; } = new(
         "shopping_list",
-        "The user's shopping list. add: put things on it. show: what's on it. got: tick things off, as they get them. " +
+        $"The user's shopping list. {What}",
+        ToolSchema.Object(["action"], Parameters()),
+        ToolRisk.WriteOwn);
+
+    private const string What =
+        "add: put things on it. show: what's on it. got: tick things off, as they get them. " +
         "remove: take things off that they don't need after all. clear: empty it (only what's been got, unless they say " +
-        "the whole list). One thing per item, as they said it.",
-        ToolSchema.Object(
-            ["action"],
-            ("action", ToolSchema.Enum("What to do.", Actions)),
-            ("items", ToolSchema.StringList("The things, one each: [\"milk\", \"AA batteries\"]. For add, got and remove.")),
-            ("everything", ToolSchema.Boolean("clear: the whole list, not only what's been got."))),
+        "the whole list). One thing per item, as they said it.";
+
+    private static (string Name, JsonObject Schema)[] Parameters() =>
+    [
+        ("action", ToolSchema.Enum("What to do.", Actions)),
+        ("items", ToolSchema.StringList("The things, one each: [\"milk\", \"AA batteries\"]. For add, got and remove.")),
+        ("everything", ToolSchema.Boolean("clear: the whole list, not only what's been got.")),
+    ];
+
+    /// <summary>As someone in a household is offered it: one list between them, and a way to keep a present off it.</summary>
+    public ToolDefinition ForHousehold(IReadOnlyList<string> names) => new(
+        "shopping_list",
+        $"The shopping list the user shares with everyone in their household. {What}",
+        ToolSchema.Object(["action"],
+        [
+            .. Parameters(),
+            ("just_for_user", ToolSchema.Boolean("add: true only if they ask for it to be kept to themselves, or off the shared list, like a present. The others then don't see it.")),
+        ]),
         ToolRisk.WriteOwn);
 
     public ToolRisk RiskOf(JsonObject arguments) => ToolArgs.String(arguments, "action") == "show" ? ToolRisk.Read : ToolRisk.WriteOwn;
@@ -287,7 +386,7 @@ public sealed class ShoppingListTool(ShoppingList list) : ITool, IRiskPerCall
                     return ToolResult.Failure("Say what to put on the list.");
                 }
 
-                var (added, already) = await list.AddAsync(context.AccountId, items, ct);
+                var (added, already) = await list.AddAsync(context.AccountId, items, ct, ToolArgs.Bool(arguments, "just_for_user") == true);
                 return ToolResult.Success(
                     new JsonObject { ["ok"] = true, ["added"] = Json(added), ["already_on_it"] = Json(already) },
                     added.Count > 0 ? $"Added {string.Join(", ", added)}" : "Already on the list");
@@ -321,8 +420,15 @@ public sealed class ShoppingListTool(ShoppingList list) : ITool, IRiskPerCall
             case "show":
                 var all = await list.ListAsync(context.AccountId, ct);
                 var toGet = all.Where(i => i.GotAt is null).Select(i => i.Text).ToList();
+                var shown = new JsonObject { ["ok"] = true, ["to_get"] = Json(toGet), ["already_got"] = Json([.. all.Where(i => i.GotAt is not null).Select(i => i.Text)]) };
+                var onlyTheirs = (await list.ViewAsync(context.AccountId, ct)).Where(i => i.OnlyYou && i.GotAt is null).Select(i => i.Text).ToList();
+                if (onlyTheirs.Count > 0)
+                {
+                    shown["the_household_doesnt_see"] = Json(onlyTheirs);
+                }
+
                 return ToolResult.Success(
-                    new JsonObject { ["ok"] = true, ["to_get"] = Json(toGet), ["already_got"] = Json([.. all.Where(i => i.GotAt is not null).Select(i => i.Text)]) },
+                    shown,
                     toGet.Count == 0 ? "Shopping list: empty" : $"Shopping list: {toGet.Count} to get");
 
             default:

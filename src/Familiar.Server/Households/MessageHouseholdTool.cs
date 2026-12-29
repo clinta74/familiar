@@ -17,7 +17,7 @@ public sealed class MessageHouseholdTool(HouseholdStore store, IReadOnlyList<str
         Name,
         $"Passes a message to someone the user lives with: {string.Join(", ", others)}. Their own familiar says it to them, or their phone " +
         "shows it. Use it for \"tell Sam…\", \"let Sam know…\", \"ask Sam…\" about anyone named here, and nobody else. Texting is something " +
-        "else: if they say to text someone and you have a tool for texts, use that. It goes at once. You won't hear whether they've got it, or their answer: that comes as a message from them.",
+        "else: if they say to text someone and you have a tool for texts, use that. It goes at once; to have them told at a time, use create_reminder. You won't hear whether they've got it, or their answer: that comes as a message from them.",
         ToolSchema.Object(
             ["to", "message"],
             ("to", ToolSchema.Enum("Who it's for. Call once for each if it's for some of them.", others.Count > 1 ? [.. others, HouseholdStore.Everyone] : [.. others])),

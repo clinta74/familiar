@@ -200,6 +200,7 @@ export function useConversation(handlers: ConversationHandlers, options: { speak
     tick: (id: string, got: boolean) => shoppingAction(() => conversationApi.tickShopping(id, got)),
     remove: (id: string) => shoppingAction(() => conversationApi.removeShopping(id)),
     clearGot: () => shoppingAction(() => conversationApi.clearShopping()),
+    share: (id: string) => shoppingAction(() => conversationApi.shareShopping(id)),
   };
 
   return { ...state, send, sendSpoken, interrupt, startOver, cancelJob, answerConfirm, shoppingList: shopping };

@@ -1463,7 +1463,7 @@
           "$ref": "#/$defs/JobKind"
         },
         "label": {
-          "description": "What it's for.",
+          "description": "What it's for, and who it's from when someone else in the household set it.",
           "type": "string"
         },
         "dueAt": {
@@ -2404,6 +2404,19 @@
             "null"
           ],
           "format": "date-time"
+        },
+        "addedBy": {
+          "description": "Who put it on the household's list, if someone else did.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "onlyYou": {
+          "description": "They share a list with their household, and this isn't on it: the others don't see it.",
+          "type": "boolean",
+          "default": false
         }
       },
       "required": [

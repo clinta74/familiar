@@ -7,7 +7,7 @@ namespace Familiar.Server.Scheduling;
 /// <summary>A pending timer or reminder, as the client shows it.</summary>
 /// <param name="Id">The job.</param>
 /// <param name="Kind">Timer or reminder.</param>
-/// <param name="Label">What it's for.</param>
+/// <param name="Label">What it's for, and who it's from when someone else in the household set it.</param>
 /// <param name="DueAt">When it goes off.</param>
 /// <param name="DurationSeconds">For a timer, how long it was set for.</param>
 /// <param name="CreatedAt">When it was set.</param>
@@ -15,7 +15,7 @@ namespace Familiar.Server.Scheduling;
 public sealed record JobView(Guid Id, JobKind Kind, string Label, DateTimeOffset DueAt, int? DurationSeconds, DateTimeOffset CreatedAt, bool Ring)
 {
     public static JobView From(ScheduledJob job) =>
-        new(job.Id, job.Kind, job.Label, job.DueAt, job.DurationSeconds, job.CreatedAt, job.Kind == JobKind.Timer || job.Ring);
+        new(job.Id, job.Kind, job.SetBy is { } from ? $"{job.Label} (from {from})" : job.Label, job.DueAt, job.DurationSeconds, job.CreatedAt, job.Kind == JobKind.Timer || job.Ring);
 }
 
 /// <summary>The account's pending jobs, sent whenever they change, so every device's timer list stays current.</summary>
@@ -30,9 +30,13 @@ public sealed class Scheduler(SchedulerStore store, SchedulerSignal signal, Conv
     /// <summary>A sanity limit, not a feature: no one needs more running at once.</summary>
     public const int MaxPending = 50;
 
+    /// <summary>The most of those that others in the household can have set: the rest are for the person's own.</summary>
+    public const int MaxFromOthers = 20;
+
     public async Task<ScheduledJob?> AddAsync(ScheduledJob job, CancellationToken ct)
     {
-        if ((await store.PendingAsync(job.AccountId, null, ct)).Count >= MaxPending)
+        var pending = await store.PendingAsync(job.AccountId, null, ct);
+        if (pending.Count >= MaxPending || (job.SetBy is not null && pending.Count(j => j.SetBy is not null) >= MaxFromOthers))
         {
             return null;
         }
@@ -56,6 +60,10 @@ public sealed class Scheduler(SchedulerStore store, SchedulerSignal signal, Conv
 
     public Task<IReadOnlyList<ScheduledJob>> PendingAsync(Guid accountId, JobKind? kind, CancellationToken ct) =>
         store.PendingAsync(accountId, kind, ct);
+
+    /// <summary>The reminders the account has set for others in its household, with who each is for.</summary>
+    public Task<IReadOnlyList<(ScheduledJob Job, string For)>> SetForOthersAsync(Guid accountId, CancellationToken ct) =>
+        store.SetForOthersAsync(accountId, ct);
 
     public async Task PublishAsync(Guid accountId, CancellationToken ct)
     {

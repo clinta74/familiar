@@ -253,8 +253,8 @@ public sealed class AskedFirstWordsTests
     public void Changes_are_described_as_they_would_be_said()
     {
         Assert.Equal("Set a timer for 5 minutes (pasta)", new Familiar.Server.Scheduling.SetTimerTool(null!).Describe(Args("""{"minutes": 5, "label": "pasta"}""")));
-        Assert.Equal("Set a reminder \"call mom\" for 18:00", new Familiar.Server.Scheduling.CreateReminderTool(null!).Describe(Args("""{"text": "call mom", "time": "18:00"}""")));
-        Assert.Equal("Set an alarm \"Wake up\" for tomorrow 07:00", new Familiar.Server.Scheduling.CreateReminderTool(null!).Describe(Args("""{"text": "Wake up", "time": "tomorrow 07:00", "alarm": true}""")));
+        Assert.Equal("Set a reminder \"call mom\" for 18:00", new Familiar.Server.Scheduling.CreateReminderTool(null!, null!).Describe(Args("""{"text": "call mom", "time": "18:00"}""")));
+        Assert.Equal("Set an alarm \"Wake up\" for tomorrow 07:00", new Familiar.Server.Scheduling.CreateReminderTool(null!, null!).Describe(Args("""{"text": "Wake up", "time": "tomorrow 07:00", "alarm": true}""")));
         Assert.Equal("Cancel the timer \"pasta\"", new Familiar.Server.Scheduling.CancelScheduledTool(null!).Describe(Args("""{"kind": "timer", "label": "pasta"}""")));
         Assert.Equal("Add \"Dentist\" to your calendar, Tuesday at 15:00", new Familiar.Server.Calendars.CreateEventTool(null!, null!).Describe(Args("""{"title": "Dentist", "day": "Tuesday", "time": "15:00"}""")));
         Assert.Equal("Forget what you know about my sister", new Familiar.Server.Memories.ForgetTool(null!).Describe(Args("""{"about": "my sister"}""")));

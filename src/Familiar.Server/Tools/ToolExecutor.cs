@@ -130,8 +130,8 @@ public sealed partial class ToolExecutor(
     /// <summary>
     /// The built-in tools - the look-ups only for a user who's turned them on, the phone's only while
     /// a phone that can do them is connected (or a browser can say where it is, with look-ups on) -
-    /// then their household's, Home Assistant and MCP tools. Someone in a household can put an event
-    /// on the family calendar too, so theirs is a longer create_event.
+    /// then their household's, Home Assistant and MCP tools. For someone in a household,
+    /// the tools that do more there say so (<see cref="IHouseholdTool"/>).
     /// </summary>
     public async Task<IReadOnlyList<ToolDefinition>> DefinitionsAsync(ToolContext context, CancellationToken ct)
     {
@@ -141,7 +141,7 @@ public sealed partial class ToolExecutor(
             .. _tools.Values
                 .Where(t => t.Definition.Risk != ToolRisk.LookUp || context.LookUps)
                 .Where(t => t is not Devices.IPhoneTool phone || devices.Find(context.AccountId, phone.Capability, context.From, browsers: context.LookUps) is not null)
-                .Select(t => inHousehold.Count > 0 && t is Calendars.CreateEventTool ? Calendars.CreateEventTool.ForHousehold(inHousehold) : t.Definition),
+                .Select(t => inHousehold.Count > 0 && t is IHouseholdTool shared ? shared.ForHousehold(inHousehold) : t.Definition),
             .. (await Households.MessageHouseholdTool.ForAsync(households, context.AccountId, ct)).Select(t => t.Definition),
             .. (await home.ToolsForAsync(context.AccountId, ct)).Select(t => t.Definition),
             .. (await mcp.OfferedAsync(context.AccountId, context.Asked, ct)).Select(t => t.Definition),
@@ -303,6 +303,17 @@ public sealed partial class ToolExecutor
 public interface IRiskPerCall
 {
     ToolRisk RiskOf(JsonObject arguments);
+}
+
+/// <summary>
+/// A tool that does more for someone in a household: puts an event on the family calendar, reminds
+/// someone else, keeps to one shopping list. Everyone else is offered its plain definition, so the
+/// model isn't told of choices they don't have.
+/// </summary>
+public interface IHouseholdTool
+{
+    /// <param name="names">Everyone in the household, the user first.</param>
+    ToolDefinition ForHousehold(IReadOnlyList<string> names);
 }
 
 /// <summary>

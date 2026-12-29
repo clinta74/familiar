@@ -4,6 +4,7 @@ using Familiar.Agent.Tools;
 using Familiar.Domain.Calendars;
 using Familiar.Domain.Tools;
 using Familiar.Server.Scheduling;
+using Familiar.Server.Tools;
 
 namespace Familiar.Server.Calendars;
 
@@ -84,7 +85,7 @@ public sealed class ListEventsTool(CalendarStore store) : ITool
 /// Outlook, whatever it syncs) when the phone app is connected and allowed to, Familiar's own
 /// calendar otherwise. Or, for someone in a household who asks for it, on the family calendar.
 /// </summary>
-public sealed class CreateEventTool(CalendarStore store, Devices.DeviceTools devices) : ITool
+public sealed class CreateEventTool(CalendarStore store, Devices.DeviceTools devices) : ITool, IHouseholdTool
 {
     public const string Name = "create_event";
 
@@ -108,7 +109,7 @@ public sealed class CreateEventTool(CalendarStore store, Devices.DeviceTools dev
     /// The tool as someone in a household is offered it: with the choice of the family calendar.
     /// </summary>
     /// <param name="names">Everyone in it, the user first, for whose dentist it is once the others are reading it.</param>
-    public static ToolDefinition ForHousehold(IReadOnlyList<string> names) => new(
+    public ToolDefinition ForHousehold(IReadOnlyList<string> names) => new(
         Name,
         "Add an event to the user's calendar, or to the family calendar that everyone they live with sees.",
         ToolSchema.Object(["title", "day"],

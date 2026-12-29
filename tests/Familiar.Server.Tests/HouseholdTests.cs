@@ -4,6 +4,7 @@ using Familiar.Agent.Tools;
 using Familiar.Domain.Calendars;
 using Familiar.Domain.Conversations;
 using Familiar.Domain.Households;
+using Familiar.Domain.Scheduling;
 using Familiar.Persistence;
 using Familiar.Server.Awareness;
 using Familiar.Server.Calendars;
@@ -11,6 +12,8 @@ using Familiar.Server.Conversation;
 using Familiar.Server.Households;
 using Familiar.Server.Memories;
 using Familiar.Server.Notifications;
+using Familiar.Server.Scheduling;
+using Familiar.Server.Shopping;
 using Familiar.Server.Tests.Infrastructure;
 using Familiar.Server.Tools;
 using Microsoft.EntityFrameworkCore;
@@ -403,6 +406,171 @@ public sealed class HouseholdTests(PostgresFixture postgres)
         (await sam.DeleteAsync($"/api/household/members/{ids[1]}")).EnsureSuccessStatusCode();
         await using var after = Db(app);
         Assert.Empty(await after.HouseholdEvents.ToListAsync());
+    }
+
+    private static async Task<List<JobView>> JobsAsync(HttpClient client) => await (await client.GetAsync("/api/jobs")).ReadAsync<List<JobView>>();
+
+    /// <summary>Has the model call a tool in answer to something said; what the tool made of it.</summary>
+    private static async Task<ToolFinishedEvent> CallAsync(FamiliarAppFactory app, HttpClient client, SseClient stream, string tool, string arguments)
+    {
+        app.Llm.ThenCall(tool, arguments).ThenSay("Done.");
+        await SayAsync(client, "please");
+        return (await stream.ReadUntilStateAsync(FamiliarState.Idle)).Last(e => e.Type == EventTypes.ToolFinished).Payload<ToolFinishedEvent>();
+    }
+
+    [Fact]
+    public async Task A_reminder_for_someone_else_is_on_their_list_and_either_can_cancel_it()
+    {
+        await using var app = new FamiliarAppFactory(await postgres.CreateDatabaseAsync());
+        var (alex, sam) = await HomeAsync(app);
+        await using var stream = await SseClient.ConnectAsync(alex);
+        await using var samStream = await SseClient.ConnectAsync(sam);
+        await stream.ReadUntilAsync(EventTypes.Ready);
+        await samStream.ReadUntilAsync(EventTypes.Ready);
+
+        // Not an alarm on someone else's phone, whatever's asked.
+        var set = await CallAsync(app, alex, stream, "create_reminder", """{"text":"take the bins out","in_minutes":90,"who":"Sam","alarm":true}""");
+        Assert.StartsWith("Reminder for Sam: take the bins out", set.Summary, StringComparison.Ordinal);
+        Assert.Empty(await JobsAsync(alex));
+        var theirs = Assert.Single(await JobsAsync(sam));
+        Assert.Equal(("take the bins out (from Alex)", false), (theirs.Label, theirs.Ring));
+
+        // One for everyone is each person's, their own too, and one to the person who set it.
+        await CallAsync(app, alex, stream, "create_reminder", """{"text":"leave for the play","in_minutes":120,"who":"everyone"}""");
+        Assert.Equal("leave for the play", Assert.Single(await JobsAsync(alex)).Label);
+        Assert.Equal(2, (await JobsAsync(sam)).Count);
+        Assert.Equal("3 things scheduled", (await CallAsync(app, alex, stream, "list_scheduled", "{}")).Summary);
+
+        // "Cancel all my reminders" leaves other people's; naming it cancels everyone's.
+        await CallAsync(app, sam, samStream, "create_reminder", """{"text":"ring the vet","in_minutes":30,"who":"me"}""");
+        var cancelled = await CallAsync(app, alex, stream, "cancel_scheduled", """{"kind":"reminder","label":"play"}""");
+        Assert.StartsWith("Cancelled: reminder for you, Sam to leave for the play", cancelled.Summary, StringComparison.Ordinal);
+        Assert.Empty(await JobsAsync(alex));
+        Assert.Equal(["ring the vet", "take the bins out (from Alex)"], (await JobsAsync(sam)).Select(j => j.Label));
+        Assert.False((await CallAsync(app, alex, stream, "cancel_scheduled", """{"kind":"reminder","label":"vet"}""")).Ok);
+        Assert.False((await CallAsync(app, alex, stream, "cancel_scheduled", """{"kind":"reminder","all":true}""")).Ok);
+
+        // Sam can drop it from the list; and nobody sets one for someone who isn't there.
+        Assert.Equal(HttpStatusCode.NoContent, (await sam.DeleteAsync($"/api/jobs/{theirs.Id}")).StatusCode);
+        Assert.False((await CallAsync(app, alex, stream, "create_reminder", """{"text":"hi","in_minutes":5,"who":"Priya"}""")).Ok);
+    }
+
+    [Fact]
+    public async Task A_reminder_from_someone_else_says_who_from_and_is_their_words()
+    {
+        await using var app = new FamiliarAppFactory(await postgres.CreateDatabaseAsync(),
+            settings: new Dictionary<string, string> { ["Memory:QuietSeconds"] = "0", ["Memory:PollSeconds"] = "3600" });
+        var (alex, sam) = await HomeAsync(app);
+        await using var alexStream = await SseClient.ConnectAsync(alex);
+        await using var stream = await SseClient.ConnectAsync(sam);
+        await alexStream.ReadUntilAsync(EventTypes.Ready);
+        await stream.ReadUntilAsync(EventTypes.Ready);
+        await CallAsync(app, alex, alexStream, "create_reminder", """{"text":"I'm allergic to cats","in_minutes":0.03,"who":"Sam"}""");
+
+        var said = (await stream.ReadUntilAsync(EventTypes.ReplyEnd))[^1].Payload<ReplyEndEvent>();
+        Assert.Equal("Reminder from Alex: I'm allergic to cats.", said.Text);
+        await stream.ReadUntilStateAsync(FamiliarState.Idle);
+
+        // As after a message: remembering asks.
+        app.Llm.ThenCall("remember", """{"fact":"Allergic to cats"}""").ThenSay("Right.");
+        await SayAsync(sam, "what was that?");
+        var ask = (await stream.ReadUntilAsync(EventTypes.ToolConfirm))[^1].Payload<ToolConfirmEvent>();
+        await sam.PostAsJsonAsync("/api/conversation/confirm", new ConfirmRequest(ask.CallId, false));
+        await stream.ReadUntilStateAsync(FamiliarState.Idle);
+
+        await using (var db = Db(app))
+        {
+            var samId = await db.Accounts.Where(a => a.Username == "sam_account").Select(a => a.Id).SingleAsync();
+            await db.Conversations.Where(c => c.AccountId != samId).ExecuteDeleteAsync();
+        }
+
+        await app.Services.GetServices<IHostedService>().OfType<MemoryExtractor>().Single().PassAsync(default);
+        var read = string.Join('\n', app.Llm.LastJsonPrompt!.Select(m => m.Content));
+        Assert.Contains("what was that?", read, StringComparison.Ordinal);
+        Assert.DoesNotContain("I'm allergic to cats", read, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Others_cant_fill_someones_reminders()
+    {
+        await using var app = new FamiliarAppFactory(await postgres.CreateDatabaseAsync());
+        await HomeAsync(app);
+        List<Guid> ids;
+        await using (var db = Db(app))
+        {
+            ids = await db.HouseholdMembers.OrderBy(m => m.JoinedAt).Select(m => m.AccountId).ToListAsync();
+        }
+
+        var scheduler = app.Services.GetRequiredService<Scheduler>();
+        ScheduledJob Job(string? from) => new()
+        {
+            AccountId = ids[1], Kind = JobKind.Reminder, Label = "x", DueAt = DateTimeOffset.UtcNow.AddHours(1), SetBy = from, SetByAccountId = from is null ? null : ids[0],
+        };
+        for (var i = 0; i < Scheduler.MaxFromOthers; i++)
+        {
+            Assert.NotNull(await scheduler.AddAsync(Job("Alex"), default));
+        }
+
+        Assert.Null(await scheduler.AddAsync(Job("Alex"), default));
+        Assert.NotNull(await scheduler.AddAsync(Job(null), default));
+    }
+
+    private static async Task<List<ShoppingItemView>> ShoppingAsync(HttpClient client) =>
+        await (await client.GetAsync("/api/shopping")).ReadAsync<List<ShoppingItemView>>();
+
+    [Fact]
+    public async Task A_household_has_one_shopping_list_and_nobodys_own_is_shown_to_the_others()
+    {
+        await using var app = new FamiliarAppFactory(await postgres.CreateDatabaseAsync());
+        var alex = await SignedInAsync(app, "alex_account");
+        var sam = await SignedInAsync(app, "sam_account");
+        var stranger = await SignedInAsync(app, "stranger");
+
+        // On their own lists before there's a household: still theirs, and only theirs, in one.
+        await alex.PostAsJsonAsync("/api/shopping", new ShoppingItemRequest("Sam's present"));
+        await alex.PostAsJsonAsync("/api/shopping", new ShoppingItemRequest("milk"));
+        await sam.PostAsJsonAsync("/api/shopping", new ShoppingItemRequest("razors"));
+        Assert.All(await ShoppingAsync(alex), i => Assert.False(i.OnlyYou));
+        Assert.Equal(HttpStatusCode.NotFound, (await alex.PostAsync($"/api/shopping/{(await ShoppingAsync(alex))[0].Id}/share", null)).StatusCode);
+        (await alex.PostAsJsonAsync("/api/household", new CreateHouseholdRequest("Home", "Alex"))).EnsureSuccessStatusCode();
+        await JoinAsync(alex, sam, "sam_account", "Sam");
+        Assert.All(await ShoppingAsync(alex), i => Assert.True(i.OnlyYou));
+        Assert.Equal(["razors"], (await ShoppingAsync(sam)).Select(i => i.Text));
+
+        // What's added from now on is on the one they share, live; adding what's on their own shares that.
+        await using var stream = await SseClient.ConnectAsync(alex);
+        await using var samStream = await SseClient.ConnectAsync(sam);
+        await stream.ReadUntilAsync(EventTypes.Ready);
+        await samStream.ReadUntilAsync(EventTypes.Ready);
+        Assert.Equal("Added milk, bread", (await CallAsync(app, alex, stream, "shopping_list", """{"action":"add","items":["milk","bread"]}""")).Summary);
+        var seen = (await samStream.ReadUntilAsync(EventTypes.Shopping))[^1].Payload<ShoppingEvent>().Items;
+        Assert.Equal([("razors", null, true), ("milk", "Alex", false), ("bread", "Alex", false)], seen.OrderBy(i => i.Text != "razors").ThenBy(i => i.Text == "bread").Select(i => (i.Text, i.AddedBy, i.OnlyYou)));
+
+        // Kept to themself when they ask, whoever looks.
+        await CallAsync(app, alex, stream, "shopping_list", """{"action":"add","items":["birthday cake"],"just_for_user":true}""");
+        Assert.DoesNotContain(await ShoppingAsync(sam), i => i.Text is "birthday cake" or "Sam's present");
+        Assert.True((await ShoppingAsync(alex)).Single(i => i.Text == "birthday cake").OnlyYou);
+
+        // Either ticks things off for both; nobody touches the other's own, or a stranger any of it.
+        var bread = (await ShoppingAsync(sam)).Single(i => i.Text == "bread").Id;
+        (await sam.PutAsJsonAsync($"/api/shopping/{bread}", new ShoppingTickRequest(true))).EnsureSuccessStatusCode();
+        Assert.NotNull((await ShoppingAsync(alex)).Single(i => i.Text == "bread").GotAt);
+        var razors = (await ShoppingAsync(sam)).Single(i => i.Text == "razors").Id;
+        Assert.Equal(HttpStatusCode.NotFound, (await alex.DeleteAsync($"/api/shopping/{razors}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await stranger.DeleteAsync($"/api/shopping/{bread}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await alex.DeleteAsync("/api/shopping?everything=true")).StatusCode);
+        Assert.Equal(["razors"], (await ShoppingAsync(sam)).Select(i => i.Text));
+
+        // Shared when they choose; left with the others on leaving, and with the last one out.
+        Assert.Equal(HttpStatusCode.NotFound, (await alex.PostAsync($"/api/shopping/{razors}/share", null)).StatusCode);
+        (await sam.PostAsync($"/api/shopping/{razors}/share", null)).EnsureSuccessStatusCode();
+        Assert.Equal("Sam", Assert.Single(await ShoppingAsync(alex)).AddedBy);
+        var members = (await ViewAsync(alex)).Household!.Members;
+        (await sam.DeleteAsync($"/api/household/members/{members[1].AccountId}")).EnsureSuccessStatusCode();
+        Assert.Empty(await ShoppingAsync(sam));
+        (await alex.DeleteAsync($"/api/household/members/{members[0].AccountId}")).EnsureSuccessStatusCode();
+        var kept = Assert.Single(await ShoppingAsync(alex));
+        Assert.Equal(("razors", null, false), (kept.Text, kept.AddedBy, kept.OnlyYou));
     }
 
     [Fact]

@@ -62,10 +62,17 @@ public static class HouseholdEndpoints
             return await store.ViewAsync(accountId, ct);
         }).RequireRateLimiting(RateLimiting.Auth);
 
-        group.MapPost("/invitations/{id:guid}/accept", async (Guid id, HouseholdNameRequest request, HttpContext http, HouseholdStore store, CancellationToken ct) =>
+        group.MapPost("/invitations/{id:guid}/accept", async (Guid id, HouseholdNameRequest request, HttpContext http, HouseholdStore store, Shopping.ShoppingList shopping, CancellationToken ct) =>
         {
             var accountId = http.User.AccountId()!.Value;
-            return await store.AcceptAsync(accountId, id, request.Name, ct) ? Results.Ok(await store.ViewAsync(accountId, ct)) : Results.NotFound();
+            if (!await store.AcceptAsync(accountId, id, request.Name, ct))
+            {
+                return Results.NotFound();
+            }
+
+            // Theirs is the household's list now, wherever it's open.
+            await shopping.PublishAsync(accountId, ct);
+            return Results.Ok(await store.ViewAsync(accountId, ct));
         });
 
         group.MapDelete("/invitations/{id:guid}", async (Guid id, HttpContext http, HouseholdStore store, CancellationToken ct) =>
@@ -74,10 +81,17 @@ public static class HouseholdEndpoints
             return await store.WithdrawAsync(accountId, id, ct) ? Results.Ok(await store.ViewAsync(accountId, ct)) : Results.NotFound();
         });
 
-        group.MapDelete("/members/{id:guid}", async (Guid id, HttpContext http, HouseholdStore store, CancellationToken ct) =>
+        group.MapDelete("/members/{id:guid}", async (Guid id, HttpContext http, HouseholdStore store, Shopping.ShoppingList shopping, CancellationToken ct) =>
         {
             var accountId = http.User.AccountId()!.Value;
-            return await store.RemoveAsync(accountId, id, ct) ? Results.Ok(await store.ViewAsync(accountId, ct)) : Results.NotFound();
+            if (!await store.RemoveAsync(accountId, id, ct))
+            {
+                return Results.NotFound();
+            }
+
+            // The household's list isn't theirs any more.
+            await shopping.PublishAsync(id, ct);
+            return Results.Ok(await store.ViewAsync(accountId, ct));
         });
     }
 }

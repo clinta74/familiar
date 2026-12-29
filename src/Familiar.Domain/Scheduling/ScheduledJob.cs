@@ -45,6 +45,18 @@ public sealed class ScheduledJob
     /// <summary>The user's time zone when it was set, for speaking times back in their terms.</summary>
     public string? TimeZone { get; init; }
 
+    /// <summary>
+    /// Who in the household set it, when it was set for someone else or for everyone ("remind Sam to…"):
+    /// they can cancel it too. Null for the account's own.
+    /// </summary>
+    public Guid? SetByAccountId { get; init; }
+
+    /// <summary>
+    /// Their name when they did, when that's not the person being reminded: the label is then someone
+    /// else's words, treated as a message from them is.
+    /// </summary>
+    public string? SetBy { get; init; }
+
     public JobStatus Status { get; set; }
 
     public DateTimeOffset CreatedAt { get; init; }

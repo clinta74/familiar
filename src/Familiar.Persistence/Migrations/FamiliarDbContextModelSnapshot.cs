@@ -1199,6 +1199,15 @@ namespace Familiar.Persistence.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("ring");
 
+                    b.Property<string>("SetBy")
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)")
+                        .HasColumnName("set_by");
+
+                    b.Property<Guid?>("SetByAccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("set_by_account_id");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(16)
@@ -1212,6 +1221,9 @@ namespace Familiar.Persistence.Migrations
 
                     b.HasKey("Id")
                         .HasName("pk_scheduled_jobs");
+
+                    b.HasIndex("SetByAccountId")
+                        .HasDatabaseName("ix_scheduled_jobs_set_by_account_id");
 
                     b.HasIndex("AccountId", "Status")
                         .HasDatabaseName("ix_scheduled_jobs_account_id_status");
@@ -1230,7 +1242,7 @@ namespace Familiar.Persistence.Migrations
                         .HasColumnName("id")
                         .HasDefaultValueSql("uuidv7()");
 
-                    b.Property<Guid>("AccountId")
+                    b.Property<Guid?>("AccountId")
                         .HasColumnType("uuid")
                         .HasColumnName("account_id");
 
@@ -1238,9 +1250,18 @@ namespace Familiar.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("added_at");
 
+                    b.Property<string>("AddedBy")
+                        .HasMaxLength(24)
+                        .HasColumnType("character varying(24)")
+                        .HasColumnName("added_by");
+
                     b.Property<DateTimeOffset?>("GotAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("got_at");
+
+                    b.Property<Guid?>("HouseholdId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("household_id");
 
                     b.Property<string>("Text")
                         .IsRequired()
@@ -1254,7 +1275,13 @@ namespace Familiar.Persistence.Migrations
                     b.HasIndex("AccountId", "AddedAt")
                         .HasDatabaseName("ix_shopping_items_account_id_added_at");
 
-                    b.ToTable("shopping_items", (string)null);
+                    b.HasIndex("HouseholdId", "AddedAt")
+                        .HasDatabaseName("ix_shopping_items_household_id_added_at");
+
+                    b.ToTable("shopping_items", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_shopping_items_one_list", "(account_id IS NULL) <> (household_id IS NULL)");
+                        });
                 });
 
             modelBuilder.Entity("Familiar.Domain.Tools.ToolInvocation", b =>
@@ -1639,6 +1666,12 @@ namespace Familiar.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_scheduled_jobs_accounts_account_id");
+
+                    b.HasOne("Familiar.Domain.Accounts.Account", null)
+                        .WithMany()
+                        .HasForeignKey("SetByAccountId")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("fk_scheduled_jobs_accounts_set_by_account_id");
                 });
 
             modelBuilder.Entity("Familiar.Domain.Shopping.ShoppingItem", b =>
@@ -1647,8 +1680,13 @@ namespace Familiar.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("AccountId")
                         .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired()
                         .HasConstraintName("fk_shopping_items_accounts_account_id");
+
+                    b.HasOne("Familiar.Domain.Households.Household", null)
+                        .WithMany()
+                        .HasForeignKey("HouseholdId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .HasConstraintName("fk_shopping_items_households_household_id");
                 });
 
             modelBuilder.Entity("Familiar.Domain.Tools.ToolInvocation", b =>

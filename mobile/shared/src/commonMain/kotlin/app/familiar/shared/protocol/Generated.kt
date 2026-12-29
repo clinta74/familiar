@@ -499,7 +499,7 @@ data class JobView(
     val id: String,
     /** Timer or reminder. */
     val kind: String,
-    /** What it's for. */
+    /** What it's for, and who it's from when someone else in the household set it. */
     val label: String,
     /** When it goes off. */
     val dueAt: String,
@@ -867,6 +867,10 @@ data class ShoppingItemView(
     val addedAt: String,
     /** When it was ticked off; null while it's still to get. */
     val gotAt: String? = null,
+    /** Who put it on the household's list, if someone else did. */
+    val addedBy: String? = null,
+    /** They share a list with their household, and this isn't on it: the others don't see it. */
+    val onlyYou: Boolean = false,
 )
 
 @Serializable
