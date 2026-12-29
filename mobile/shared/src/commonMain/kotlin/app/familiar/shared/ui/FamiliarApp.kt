@@ -24,6 +24,7 @@ import app.familiar.shared.ui.settings.ConnectionsScreen
 import app.familiar.shared.ui.settings.McpServerScreen
 import app.familiar.shared.ui.settings.DevicesScreen
 import app.familiar.shared.ui.settings.FamiliarSettingsScreen
+import app.familiar.shared.ui.settings.HouseholdScreen
 import app.familiar.shared.ui.settings.MemoriesScreen
 import app.familiar.shared.ui.settings.Route
 import app.familiar.shared.ui.settings.SettingsScreen
@@ -109,6 +110,7 @@ fun FamiliarApp(
                 Route.Studio -> StudioScreen(session, files, back)
                 Route.Memories -> MemoriesScreen(session, back)
                 Route.Calendars -> CalendarsScreen(session, back)
+                Route.Household -> HouseholdScreen(session, back)
                 Route.Connections -> ConnectionsScreen(session, { id -> openOne(Route.McpServer, id) }, back)
                 Route.McpServer -> McpServerScreen(session, here.substringAfter(':'), back)
                 Route.Account -> AccountScreen(session, back)

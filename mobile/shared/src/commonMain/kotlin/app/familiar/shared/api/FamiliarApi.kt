@@ -19,7 +19,11 @@ import app.familiar.shared.protocol.PlaceView
 import app.familiar.shared.protocol.HookTokenView
 import app.familiar.shared.protocol.InterruptRequest
 import app.familiar.shared.protocol.JobView
+import app.familiar.shared.protocol.CreateHouseholdRequest
 import app.familiar.shared.protocol.HomeAssistantRequest
+import app.familiar.shared.protocol.HouseholdInviteRequest
+import app.familiar.shared.protocol.HouseholdNameRequest
+import app.familiar.shared.protocol.HouseholdView
 import app.familiar.shared.protocol.ImageView
 import app.familiar.shared.protocol.HomeAssistantView
 import app.familiar.shared.protocol.McpServerRequest
@@ -257,6 +261,29 @@ class FamiliarApi(
 
     /** What's been got goes; the rest stays. */
     suspend fun clearShopping() = delete("api/shopping")
+
+    /** The people someone lives with, or who's asking them to join; each change answers with how it is now. */
+    suspend fun household(): HouseholdView = call { http.get("api/household") }
+
+    /** Starts one, with what it's called and what it calls them. */
+    suspend fun createHousehold(name: String, yourName: String): HouseholdView = postFor("api/household", CreateHouseholdRequest(name, yourName))
+
+    suspend fun renameHousehold(name: String): HouseholdView = put("api/household", HouseholdNameRequest(name))
+
+    /** Changes what the others call them. */
+    suspend fun renameInHousehold(name: String): HouseholdView = put("api/household/me", HouseholdNameRequest(name))
+
+    suspend fun inviteToHousehold(username: String): HouseholdView = postFor("api/household/invitations", HouseholdInviteRequest(username))
+
+    /** Says yes to an invitation, with what they'd like to be called. */
+    suspend fun joinHousehold(invitationId: String, name: String): HouseholdView =
+        postFor("api/household/invitations/$invitationId/accept", HouseholdNameRequest(name))
+
+    /** Takes an invitation back, or turns one down. */
+    suspend fun withdrawInvitation(id: String): HouseholdView = call { http.delete("api/household/invitations/$id") }
+
+    /** Takes someone out of it; themselves, to leave. */
+    suspend fun removeFromHousehold(accountId: String): HouseholdView = call { http.delete("api/household/members/$accountId") }
 
     suspend fun calendars(): List<CalendarView> = call { http.get("api/calendars") }
 

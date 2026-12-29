@@ -295,7 +295,7 @@ mode.
   opening the system's assistant page. Not yet: the widget on a home screen (needs the launcher),
   and all of it on the phone.
 
-**Settings and the studio (2026-10-04).** Everything a user can change on the web, natively: the
+**Settings and the studio (2026-10-04; the household, 2026-12-28).** Everything a user can change on the web, natively: the
 chat menu's Settings has the familiar (name, personality, voice with a preview, saying hello first),
 what it remembers, calendars, connections (Home Assistant, hook tokens, webhooks, MCP servers), the account and its
 password, and devices; and Studio changes the look with the avatar previewing it live (turned round

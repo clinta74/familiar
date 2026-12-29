@@ -89,9 +89,9 @@ announcements.
 
 ## 5. Server changes
 
-**A household - started (2026-12-28).** The people who live together, each with an account of their own.
-On the website, under Settings > Household: anyone starts one, and anyone in it asks others to join by
-username. They say yes in their own Settings; nobody is put in one. An account is in one at a time.
+**A household - built (2026-12-28).** The people who live together, each with an account of their own.
+On the website or in the app, under Settings > Household: anyone starts one, and anyone in it asks others to join by
+username. They say yes in their own Settings, where the app's Household line says who's asking; nobody is put in one. An account is in one at a time.
 Whoever has been in it longest can take someone out.
 
 **An account for the household itself - later, with speakers.** One of a second kind, with no password:

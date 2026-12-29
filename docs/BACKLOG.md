@@ -102,10 +102,10 @@ the screen on (item 8 measured the 3D cost on the Fold).
 Talking to the familiar from a speaker in a room, on a Raspberry Pi; and a household the people here
 join, with messages between them, a family calendar and shared reminders. The plan, and how it compares
 with Home Assistant's own voice control: [DEVICES.md](DEVICES.md). The first version of the speaker
-program is in [speaker/](../speaker/README.md), working on a Pi 2B with a USB headset. Households are in Settings on
-the website, and "tell Sam dinner's ready" works between the people in one, who share a family
-calendar and a shopping list and can set each other reminders. Still to come: the
-household's page in the app.
+program is in [speaker/](../speaker/README.md), working on a Pi 2B with a USB headset. Households are in Settings, on
+the website and in the app, and "tell Sam dinner's ready" works between the people in one, who share a family
+calendar and a shopping list and can set each other reminders. Still to come: an account
+for the household itself, for its speakers.
 
 ## Voice and sound
 
