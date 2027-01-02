@@ -160,6 +160,12 @@ internal static partial class ServerLog
     [LoggerMessage(117, LogLevel.Warning, "MCP server {Server} said {Tool} failed: {Error}")]
     public static partial void McpToolError(this ILogger logger, string server, string tool, string error);
 
+    [LoggerMessage(125, LogLevel.Information, "MCP server {Server} changed its tools. New, and off until switched on: {Added}. Gone: {Gone}")]
+    public static partial void McpToolsChanged(this ILogger logger, string server, string added, string gone);
+
+    [LoggerMessage(126, LogLevel.Error, "Asking the MCP servers for their tools failed; retrying shortly")]
+    public static partial void McpRefreshFailed(this ILogger logger, Exception exception);
+
     [LoggerMessage(116, LogLevel.Information, "Tool {Tool} wasn't called, its arguments not complete: {Arguments}")]
     public static partial void ToolCallIncomplete(this ILogger logger, string tool, string arguments);
 

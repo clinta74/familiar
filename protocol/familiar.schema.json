@@ -1718,6 +1718,7 @@
       ]
     },
     "McpToolView": {
+      "description": "A server's tool, as Settings lists it. NewSince: when the server added it, if that's lately and it hasn't been switched on (it starts off).",
       "type": "object",
       "properties": {
         "name": {
@@ -1737,6 +1738,14 @@
         },
         "enabled": {
           "type": "boolean"
+        },
+        "newSince": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time",
+          "default": null
         }
       },
       "required": [

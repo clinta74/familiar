@@ -109,6 +109,8 @@ builder.Services.AddHostedService(sp => sp.GetRequiredService<WebhookDispatcher>
 builder.Services.AddHttpClient(nameof(McpTools), http => http.Timeout = TimeSpan.FromSeconds(30));
 builder.Services.AddSingleton<McpOAuth>();
 builder.Services.AddSingleton<McpTools>();
+builder.Services.AddSingleton<McpRefresher>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<McpRefresher>());
 builder.Services.AddHttpClient(nameof(Familiar.Server.Home.HomeAssistant), http => http.Timeout = TimeSpan.FromSeconds(15));
 builder.Services.AddSingleton<Familiar.Server.Home.HomeAssistantSockets>();
 builder.Services.AddSingleton<Familiar.Server.Home.HomeAssistant>();

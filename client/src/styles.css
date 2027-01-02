@@ -1294,6 +1294,12 @@ pre.snippet {
   color: var(--accent);
 }
 
+.risk.new {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
 /* --- user administration --- */
 
 .user-list {

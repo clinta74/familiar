@@ -226,6 +226,12 @@ async function signIn(server: McpServer) {
   window.location.assign(authorizationUrl);
 }
 
+/** " · 2 new", when the server has added tools lately that aren't on. */
+function newTools(server: McpServer) {
+  const count = server.tools.filter((t) => t.newSince).length;
+  return count > 0 ? ` · ${count} new` : '';
+}
+
 function McpServers() {
   const [servers, setServers] = useState<McpServer[]>([]);
   const [name, setName] = useState('');
@@ -307,7 +313,8 @@ function McpServers() {
       <h3>Tools from MCP servers</h3>
       <p className="muted">
         Connect an MCP server (streamable HTTP) and your familiar can use its tools. Anything that isn’t marked read-only
-        asks you first. Switch on as many tools as you like: each message is offered the ones that fit it best. Servers
+        asks you first. Switch on as many tools as you like: each message is offered the ones that fit it best. Each
+        server is asked for its tools again once a day; any it adds are marked new, and stay off until you switch them on. Servers
         you sign in to — Notion, Linear,
         Atlassian, Asana — send you to their sign-in page and back here.
       </p>
@@ -335,7 +342,7 @@ function McpServers() {
           </div>
           {/* Closed by default: a hosted server can offer fifty tools with paragraph-long descriptions. */}
           {s.tools.length > 0 && (
-            <Accordion title="Tools" detail={`${s.tools.filter((t) => t.enabled).length} of ${s.tools.length} on`}>
+            <Accordion title="Tools" detail={`${s.tools.filter((t) => t.enabled).length} of ${s.tools.length} on${newTools(s)}`}>
               <ul className="tool-list">
                 {s.tools.map((t) => (
                   <li key={t.name}>
@@ -343,6 +350,7 @@ function McpServers() {
                       <input type="checkbox" checked={t.enabled} onChange={(e) => void setTool(s, t.name, e.target.checked)} />
                       <span className="tool-line" title={t.description ?? undefined}>
                         <code>{t.name}</code> <span className={`risk ${t.readOnly ? 'read' : 'write'}`}>{t.readOnly ? 'reads' : 'asks first'}</span>
+                        {t.newSince && <> <span className="risk new">new</span></>}
                         {t.description && <span className="muted small"> — {t.description}</span>}
                       </span>
                     </label>

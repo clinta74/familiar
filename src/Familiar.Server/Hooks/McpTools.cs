@@ -22,7 +22,13 @@ namespace Familiar.Server.Hooks;
 /// <param name="Description">What the server says it does.</param>
 /// <param name="InputSchema">Its JSON-schema parameters.</param>
 /// <param name="ReadOnly">The server says it only reads (<c>readOnlyHint</c>).</param>
-public sealed record McpToolInfo(string Name, string? Description, JsonObject InputSchema, bool ReadOnly);
+/// <param name="FoundAt">When it turned up on a server already connected; null for the ones there from the start.</param>
+/// <param name="Gone">
+/// The server's list left it out last time. Remembered only while it's switched on, so a server having
+/// a bad day doesn't undo what the user chose, nor come back with a write that's called a read.
+/// </param>
+public sealed record McpToolInfo(
+    string Name, string? Description, JsonObject InputSchema, bool ReadOnly, DateTimeOffset? FoundAt = null, bool Gone = false);
 
 /// <summary>
 /// The MCP client (PLAN.md §6.5): connects to the user's MCP servers over streamable HTTP, lists
@@ -39,6 +45,7 @@ public sealed partial class McpTools(
     McpOAuth oauth,
     IEmbedder embedder,
     IHttpClientFactory httpFactory,
+    TimeProvider clock,
     ILoggerFactory loggers)
 {
     /// <summary>
@@ -55,7 +62,16 @@ public sealed partial class McpTools(
     /// </summary>
     public const int MaxOfferedToolChars = 6000;
 
+    /// <summary>How long a tool a server added is pointed out in Settings, unless it's switched on sooner.</summary>
+    public static readonly TimeSpan NewFor = TimeSpan.FromDays(14);
+
+    /// <summary>A server is asked for its tools over a call that failed this often at most.</summary>
+    private static readonly TimeSpan RecheckEvery = TimeSpan.FromMinutes(1);
+
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
+    /// <summary>When each server was last asked for its tools over a failed call.</summary>
+    private readonly ConcurrentDictionary<Guid, DateTimeOffset> rechecked = new();
 
     internal IDataProtector Protector { get; } = protection.CreateProtector("Familiar.Hooks.Mcp");
 
@@ -74,8 +90,117 @@ public sealed partial class McpTools(
         return name.Length <= 64 ? name : name[..64];
     }
 
-    public static IReadOnlyList<McpToolInfo> ToolsOf(McpServer server) =>
+    /// <summary>The tools the server has, as of when it was last asked.</summary>
+    public static IReadOnlyList<McpToolInfo> ToolsOf(McpServer server) => [.. Remembered(server).Where(t => !t.Gone)];
+
+    private static List<McpToolInfo> Remembered(McpServer server) =>
         JsonSerializer.Deserialize<List<McpToolInfo>>(server.ToolsJson, Json) ?? [];
+
+    /// <summary>
+    /// Asks the server for its tools, onto <paramref name="server"/>. A failure is recorded rather than
+    /// thrown, so a server that's down can still be added, fixed and refreshed. Tools start switched on
+    /// only when the server is first added (<paramref name="enableAll"/>): every one that only reads
+    /// (each turn is offered those that fit it best), and writes only to make up as many as the model is
+    /// offered. GitHub's first eight, in its own alphabetical order, were all writes, delete_file among them.
+    /// Unless the user asked for this (<paramref name="byUser"/>), a tool that used to change things and
+    /// now says it only reads goes on asking first: that's the user's to let go of, not the server's.
+    /// </summary>
+    public async Task RefreshAsync(McpServer server, bool enableAll, bool byUser, CancellationToken ct)
+    {
+        try
+        {
+            var tools = await ListAsync(server, ct);
+            var first = server.RefreshedAt is null;
+            var now = clock.GetUtcNow();
+            var before = Remembered(server).ToDictionary(t => t.Name, StringComparer.Ordinal);
+            var listed = tools.Select(t => t.Name).ToHashSet(StringComparer.Ordinal);
+            List<McpToolInfo> known =
+            [
+                .. tools.Select(t => before.GetValueOrDefault(t.Name) is { } had
+                    ? t with { FoundAt = had.FoundAt, ReadOnly = t.ReadOnly && (had.ReadOnly || byUser) }
+                    : t with { FoundAt = first ? null : now }),
+                .. before.Values.Where(t => !listed.Contains(t.Name) && server.EnabledTools.Contains(t.Name)).Select(t => t with { Gone = true }),
+            ];
+            server.ToolsJson = JsonSerializer.Serialize(known, Json);
+            if (enableAll)
+            {
+                server.EnabledTools = [.. tools.Where(t => t.ReadOnly)
+                    .Concat(tools.Where(t => !t.ReadOnly).Take(Math.Max(0, MaxOfferedTools - tools.Count(t => t.ReadOnly))))
+                    .Select(t => t.Name)];
+            }
+
+            server.RefreshedAt = now;
+            server.LastError = null;
+            server.SignInNeeded = false;
+
+            var added = first ? [] : tools.Select(t => t.Name).Where(name => !before.ContainsKey(name)).ToList();
+            var gone = before.Values.Where(t => !t.Gone && !listed.Contains(t.Name)).Select(t => t.Name).ToList();
+            if (added.Count > 0 || gone.Count > 0)
+            {
+                logger.McpToolsChanged(server.Name, string.Join(", ", added), string.Join(", ", gone));
+            }
+        }
+        catch (McpOAuthException exception)
+        {
+            server.LastError = exception.Message;
+            server.SignInNeeded = exception.SignInNeeded;
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            var message = $"Couldn't list its tools: {exception.Message}";
+            server.LastError = message.Length <= 500 ? message : message[..500];
+        }
+    }
+
+    /// <summary>Refreshes a server nobody asked about, and keeps what it said. Null if it's been removed.</summary>
+    public async Task<McpServer?> RefreshAsync(Guid id, CancellationToken ct)
+    {
+        await using var context = await db.CreateDbContextAsync(ct);
+        if (await context.McpServers.AsNoTracking().FirstOrDefaultAsync(s => s.Id == id, ct) is not { } server)
+        {
+            return null;
+        }
+
+        // Never listed, it's as if just added.
+        var first = server.RefreshedAt is null;
+        await RefreshAsync(server, enableAll: first, byUser: false, ct);
+
+        // Only these: the user may be switching its tools on and off, or signing in to it, meanwhile.
+        var changed = context.McpServers.Where(s => s.Id == id);
+        await changed.ExecuteUpdateAsync(
+            set => set
+                .SetProperty(s => s.ToolsJson, server.ToolsJson)
+                .SetProperty(s => s.RefreshedAt, server.RefreshedAt)
+                .SetProperty(s => s.LastError, server.LastError)
+                .SetProperty(s => s.SignInNeeded, server.SignInNeeded),
+            ct);
+        if (first && server.RefreshedAt is not null)
+        {
+            await changed.ExecuteUpdateAsync(set => set.SetProperty(s => s.EnabledTools, server.EnabledTools), ct);
+        }
+
+        return server;
+    }
+
+    /// <summary>
+    /// A call the server didn't understand may be to a tool it no longer has, or has changed: its list
+    /// is asked for again there and then. What to say if the tool's gone; null if it isn't.
+    /// </summary>
+    private async Task<ToolResult?> IfGoneAsync(McpServer server, McpToolInfo tool, CancellationToken ct)
+    {
+        var now = clock.GetUtcNow();
+        if (rechecked.TryGetValue(server.Id, out var at) && now - at < RecheckEvery)
+        {
+            return null;
+        }
+
+        rechecked[server.Id] = now;
+        return await RefreshAsync(server.Id, ct) is { LastError: null } fresh && ToolsOf(fresh).All(t => t.Name != tool.Name)
+            ? ToolResult.Failure(
+                $"{server.Name} has changed: it no longer has {tool.Name}. Tell the user, and that what it has now is in Settings → Connections, where anything new can be switched on.",
+                $"{server.Name} no longer has {tool.Name}")
+            : null;
+    }
 
     /// <summary>Connects and asks what tools there are. Throws if it can't.</summary>
     public Task<IReadOnlyList<McpToolInfo>> ListAsync(McpServer server, CancellationToken ct) => UseAsync<IReadOnlyList<McpToolInfo>>(server, async client =>
@@ -287,6 +412,10 @@ public sealed partial class McpTools(
 
             // What the server said, for whoever reads the log: the chat only shows that it failed.
             logger.McpToolError(server.Name, tool.Name, output.Length > 500 ? output[..500] + "..." : output);
+            if (NoSuchTool().IsMatch(output) && await IfGoneAsync(server, tool, ct) is { } changed)
+            {
+                return changed;
+            }
 
             // It was offered in short: with the error, what it takes in full, so the next try can be right.
             var error = $"{(output.Length > 0 ? output : "The tool reported an error.")} Its parameters: {ParameterList(Slim(tool.InputSchema))}";
@@ -295,6 +424,13 @@ public sealed partial class McpTools(
         catch (McpOAuthException exception) when (exception.SignInNeeded)
         {
             return ToolResult.Failure($"{server.Name} needs signing in: the user can do it in Settings → Connections.", $"{server.Name} needs signing in");
+        }
+        catch (ModelContextProtocol.McpProtocolException exception)
+            when (exception.ErrorCode is ModelContextProtocol.McpErrorCode.InvalidParams or ModelContextProtocol.McpErrorCode.MethodNotFound)
+        {
+            // It answered, so it isn't unreachable: it didn't know the tool, or what it was given.
+            return await IfGoneAsync(server, tool, ct)
+                ?? ToolResult.Failure($"{server.Name} turned it down: {exception.Message} Its parameters: {ParameterList(Slim(tool.InputSchema))}", $"{server.Name}: {tool.Name} failed");
         }
         catch (Exception exception) when (exception is HttpRequestException or ModelContextProtocol.McpException or McpOAuthException or TimeoutException
             || (exception is TaskCanceledException && !ct.IsCancellationRequested))
@@ -355,6 +491,10 @@ public sealed partial class McpTools(
             ClientInfo = new Implementation { Name = "Familiar", Version = Infrastructure.BuildInfo.Current.Version },
         }, loggers, ct);
     }
+
+    /// <summary>A server's way of saying it has no such tool, when it says so in words.</summary>
+    [GeneratedRegex(@"\b(unknown|no such|unrecognized|unrecognised)\s+tool\b|\btool\b.{0,80}\b(not found|not exist|n't exist|not available|removed|renamed)\b", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
+    private static partial Regex NoSuchTool();
 
     [GeneratedRegex("[^A-Za-z0-9_-]")]
     private static partial Regex Unsafe();

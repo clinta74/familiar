@@ -603,6 +603,10 @@ data class McpSignInView(
     val authorizationUrl: String,
 )
 
+/**
+ * A server's tool, as Settings lists it. NewSince: when the server added it, if that's lately and
+ * it hasn't been switched on (it starts off).
+ */
 @Serializable
 data class McpToolView(
     val name: String,
@@ -610,6 +614,7 @@ data class McpToolView(
     val description: String? = null,
     val readOnly: Boolean,
     val enabled: Boolean,
+    val newSince: String? = null,
 )
 
 @Serializable

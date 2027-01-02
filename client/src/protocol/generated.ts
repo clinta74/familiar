@@ -510,12 +510,17 @@ export interface McpSignInView {
   authorizationUrl: string;
 }
 
+/**
+ * A server's tool, as Settings lists it. NewSince: when the server added it, if that's lately and
+ * it hasn't been switched on (it starts off).
+ */
 export interface McpToolView {
   name: string;
   modelName: string;
   description: string | null;
   readOnly: boolean;
   enabled: boolean;
+  newSince?: string | null;
 }
 
 export interface McpToolsRequest {

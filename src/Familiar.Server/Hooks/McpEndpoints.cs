@@ -1,6 +1,5 @@
 using System.Security.Cryptography;
 using System.Text.Encodings.Web;
-using System.Text.Json;
 using System.Text.RegularExpressions;
 using Familiar.Domain.Hooks;
 using Familiar.Persistence;
@@ -12,7 +11,8 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Familiar.Server.Hooks;
 
-public sealed record McpToolView(string Name, string ModelName, string? Description, bool ReadOnly, bool Enabled);
+/// <summary>A server's tool, as Settings lists it. <c>NewSince</c>: when the server added it, if that's lately and it hasn't been switched on (it starts off).</summary>
+public sealed record McpToolView(string Name, string ModelName, string? Description, bool ReadOnly, bool Enabled, DateTimeOffset? NewSince = null);
 
 /// <summary>How Familiar proves itself to an MCP server.</summary>
 public enum McpAuth
@@ -50,8 +50,6 @@ public sealed record McpToolsRequest(IReadOnlyList<string>? Enabled);
 
 public static partial class McpEndpoints
 {
-    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
-
     public static void MapMcpEndpoints(this IEndpointRouteBuilder routes)
     {
         var group = routes.MapGroup("/api/mcp").RequireAuthorization();
@@ -75,7 +73,7 @@ public static partial class McpEndpoints
             ? root.GetLeftPart(UriPartial.Path).TrimEnd('/')
             : $"{request.Scheme}://{request.Host}{request.PathBase}";
 
-    private static McpServerView View(McpServer server, McpTools mcp)
+    private static McpServerView View(McpServer server, McpTools mcp, TimeProvider clock)
     {
         string host;
         try
@@ -88,18 +86,21 @@ public static partial class McpEndpoints
         }
 
         var tools = McpTools.ToolsOf(server)
-            .Select(t => new McpToolView(t.Name, McpTools.ModelName(server.Name, t.Name), t.Description, t.ReadOnly, server.EnabledTools.Contains(t.Name)))
+            .Select(t => (Tool: t, On: server.EnabledTools.Contains(t.Name)))
+            .Select(t => new McpToolView(
+                t.Tool.Name, McpTools.ModelName(server.Name, t.Tool.Name), t.Tool.Description, t.Tool.ReadOnly, t.On,
+                !t.On && clock.GetUtcNow() - t.Tool.FoundAt < McpTools.NewFor ? t.Tool.FoundAt : null))
             .ToList();
         var auth = server.ProtectedToken is not null ? McpAuth.Token : server.ProtectedOAuth is not null ? McpAuth.SignIn : McpAuth.None;
         return new McpServerView(server.Id, server.Name, host, tools, server.RefreshedAt, server.LastError, auth, server.SignInNeeded);
     }
 
-    private static async Task<List<McpServerView>> ListAsync(HttpContext http, IDbContextFactory<FamiliarDbContext> db, McpTools mcp, CancellationToken ct)
+    private static async Task<List<McpServerView>> ListAsync(HttpContext http, IDbContextFactory<FamiliarDbContext> db, McpTools mcp, TimeProvider clock, CancellationToken ct)
     {
         var accountId = http.User.AccountId()!.Value;
         await using var context = await db.CreateDbContextAsync(ct);
         var servers = await context.McpServers.AsNoTracking().Where(s => s.AccountId == accountId).OrderBy(s => s.CreatedAt).ToListAsync(ct);
-        return [.. servers.Select(s => View(s, mcp))];
+        return [.. servers.Select(s => View(s, mcp, clock))];
     }
 
     private static async Task<IResult> AddAsync(
@@ -138,7 +139,7 @@ public static partial class McpEndpoints
             CreatedAt = clock.GetUtcNow(),
         };
 
-        await RefreshToolsAsync(server, mcp, clock, enableAll: true, ct);
+        await mcp.RefreshAsync(server, enableAll: true, byUser: true, ct);
 
         // Turned away with no token to give: if it says where to sign in, that's the next step.
         if (server.LastError is not null && server.ProtectedToken is null && await DiscoverAsync(url, oauth, ct) is { } grant)
@@ -161,7 +162,7 @@ public static partial class McpEndpoints
 
         context.McpServers.Add(server);
         await context.SaveChangesAsync(ct);
-        return Results.Ok(View(server, mcp));
+        return Results.Ok(View(server, mcp, clock));
     }
 
     private static async Task<IResult> RefreshAsync(
@@ -175,9 +176,9 @@ public static partial class McpEndpoints
             return Results.NotFound();
         }
 
-        await RefreshToolsAsync(server, mcp, clock, enableAll: false, ct);
+        await mcp.RefreshAsync(server, enableAll: false, byUser: true, ct);
         await context.SaveChangesAsync(ct);
-        return Results.Ok(View(server, mcp));
+        return Results.Ok(View(server, mcp, clock));
     }
 
     /// <summary>
@@ -257,7 +258,7 @@ public static partial class McpEndpoints
 
             // Saved first: listing the tools reads the tokens back.
             await context.SaveChangesAsync(ct);
-            await RefreshToolsAsync(server, mcp, clock, enableAll: server.RefreshedAt is null, ct);
+            await mcp.RefreshAsync(server, enableAll: server.RefreshedAt is null, byUser: true, ct);
             problem = server.LastError;
         }
         catch (Exception exception) when (exception is McpOAuthException or HttpRequestException
@@ -319,7 +320,7 @@ public static partial class McpEndpoints
     }
 
     private static async Task<IResult> SetToolsAsync(
-        Guid id, McpToolsRequest request, HttpContext http, IDbContextFactory<FamiliarDbContext> db, McpTools mcp, CancellationToken ct)
+        Guid id, McpToolsRequest request, HttpContext http, IDbContextFactory<FamiliarDbContext> db, McpTools mcp, TimeProvider clock, CancellationToken ct)
     {
         var accountId = http.User.AccountId()!.Value;
         await using var context = await db.CreateDbContextAsync(ct);
@@ -330,9 +331,11 @@ public static partial class McpEndpoints
         }
 
         var known = McpTools.ToolsOf(server).Select(t => t.Name).ToHashSet();
-        server.EnabledTools = [.. (request.Enabled ?? []).Where(known.Contains).Distinct()];
+
+        // One that's missing from the server's list just now isn't shown, so leaving it out says nothing.
+        server.EnabledTools = [.. (request.Enabled ?? []).Where(known.Contains).Union(server.EnabledTools.Where(name => !known.Contains(name)))];
         await context.SaveChangesAsync(ct);
-        return Results.Ok(View(server, mcp));
+        return Results.Ok(View(server, mcp, clock));
     }
 
     private static async Task<IResult> DeleteAsync(Guid id, HttpContext http, IDbContextFactory<FamiliarDbContext> db, CancellationToken ct)
@@ -342,40 +345,6 @@ public static partial class McpEndpoints
         return await context.McpServers.Where(s => s.Id == id && s.AccountId == accountId).ExecuteDeleteAsync(ct) > 0
             ? Results.NoContent()
             : Results.NotFound();
-    }
-
-    /// <summary>
-    /// Asks the server for its tools. A failure is recorded rather than thrown, so a server that's
-    /// down can still be added, fixed and refreshed. New tools start switched on only when the server
-    /// is first added: every one that only reads (each turn is offered those that fit it best), and
-    /// writes only to make up as many as the model is offered. GitHub's first eight, in its own
-    /// alphabetical order, were all writes, delete_file among them.
-    /// </summary>
-    private static async Task RefreshToolsAsync(McpServer server, McpTools mcp, TimeProvider clock, bool enableAll, CancellationToken ct)
-    {
-        try
-        {
-            var tools = await mcp.ListAsync(server, ct);
-            server.ToolsJson = JsonSerializer.Serialize(tools, Json);
-            server.EnabledTools = enableAll
-                ? [.. tools.Where(t => t.ReadOnly)
-                    .Concat(tools.Where(t => !t.ReadOnly).Take(Math.Max(0, McpTools.MaxOfferedTools - tools.Count(t => t.ReadOnly))))
-                    .Select(t => t.Name)]
-                : [.. server.EnabledTools.Where(name => tools.Any(t => t.Name == name))];
-            server.RefreshedAt = clock.GetUtcNow();
-            server.LastError = null;
-            server.SignInNeeded = false;
-        }
-        catch (McpOAuthException exception)
-        {
-            server.LastError = exception.Message;
-            server.SignInNeeded = exception.SignInNeeded;
-        }
-        catch (Exception exception) when (exception is not OperationCanceledException || !ct.IsCancellationRequested)
-        {
-            var message = $"Couldn't list its tools: {exception.Message}";
-            server.LastError = message.Length <= 500 ? message : message[..500];
-        }
     }
 
     [GeneratedRegex("^[a-z][a-z0-9]{0,15}$")]

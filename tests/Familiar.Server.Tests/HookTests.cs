@@ -14,6 +14,8 @@ using Familiar.Server.Tools;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using ModelContextProtocol;
+using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 
 namespace Familiar.Server.Tests;
@@ -366,6 +368,139 @@ public sealed class HookTests(PostgresFixture postgres)
         Assert.Equal(12, shared.Count);
         Assert.Equal(4, shared.Count(n => n.StartsWith("work_", StringComparison.Ordinal)));
         Assert.Contains("home_search_books", shared);
+    }
+
+    /// <summary>A server whose tools change, as hosted ones' do: what's on its list is what it has.</summary>
+    private sealed class Workshop
+    {
+        public Dictionary<string, bool> Tools { get; } = new() { ["read_gauge"] = true, ["open_valve"] = false };
+
+        public bool Down { get; set; }
+
+        public async Task<WebApplication> StartAsync()
+        {
+            var builder = WebApplication.CreateBuilder();
+            builder.WebHost.UseTestServer();
+            builder.Services.AddMcpServer().WithHttpTransport(o => o.Stateless = true)
+                .WithListToolsHandler((_, _) => Down
+                    ? throw new McpException("closed for the day")
+                    : ValueTask.FromResult(new ListToolsResult
+                    {
+                        Tools = [.. Tools.Select(t => new Tool
+                        {
+                            Name = t.Key,
+                            InputSchema = System.Text.Json.JsonDocument.Parse("""{"type":"object"}""").RootElement,
+                            Annotations = new ToolAnnotations { ReadOnlyHint = t.Value },
+                        })],
+                    }))
+                .WithCallToolHandler((request, _) => Tools.ContainsKey(request.Params!.Name)
+                    ? ValueTask.FromResult(new CallToolResult { Content = [new TextContentBlock { Text = "ok" }] })
+                    : throw new McpProtocolException($"Unknown tool: '{request.Params.Name}'", McpErrorCode.InvalidParams));
+            var app = builder.Build();
+            app.MapMcp("/mcp");
+            await app.StartAsync();
+            return app;
+        }
+    }
+
+    private sealed class LaterClock : TimeProvider
+    {
+        private TimeSpan _ahead;
+
+        public void Step(TimeSpan by) => _ahead += by;
+
+        public override DateTimeOffset GetUtcNow() => base.GetUtcNow() + _ahead;
+    }
+
+    [Fact]
+    public async Task An_mcp_servers_new_tools_are_found_by_themselves_and_left_off()
+    {
+        var workshop = new Workshop();
+        await using var house = await workshop.StartAsync();
+        var handler = house.GetTestServer().CreateHandler();
+        var clock = new LaterClock();
+        await using var app = new FamiliarAppFactory(await postgres.CreateDatabaseAsync(), clock: clock,
+            services: s => s.AddHttpClient(nameof(McpTools)).ConfigurePrimaryHttpMessageHandler(() => handler));
+        var client = await SignedInAsync(app, "tinkerer");
+        var server = await (await client.PostAsJsonAsync("/api/mcp", new McpServerRequest("shop", "http://shop.test/mcp", null))).ReadAsync<McpServerView>();
+        Assert.All(server.Tools, t => Assert.True(t.Enabled && t.NewSince is null));
+        var refresher = app.Services.GetRequiredService<McpRefresher>();
+        async Task<Dictionary<string, McpToolView>> ToolsAsync(TimeSpan later)
+        {
+            clock.Step(later);
+            await refresher.RefreshDueAsync(CancellationToken.None);
+            server = (await client.GetFromJsonAsync<List<McpServerView>>("/api/mcp", Api.Json))!.Single();
+            return server.Tools.ToDictionary(t => t.Name);
+        }
+
+        // Not until it's a day old.
+        workshop.Tools["empty_tank"] = false;
+        Assert.DoesNotContain("empty_tank", (await ToolsAsync(TimeSpan.FromHours(23))).Keys);
+
+        // Then it's there, marked new and off; and a write that now says it only reads still asks first.
+        workshop.Tools["open_valve"] = true;
+        var tools = await ToolsAsync(TimeSpan.FromHours(2));
+        Assert.True(tools["empty_tank"] is { Enabled: false, NewSince: not null });
+        Assert.True(tools["open_valve"] is { Enabled: true, ReadOnly: false, NewSince: null });
+
+        // Left out of the list for a day, a tool isn't offered, and comes back as the user had it - even
+        // if they changed something else meanwhile.
+        workshop.Tools.Remove("open_valve");
+        Assert.DoesNotContain("open_valve", (await ToolsAsync(TimeSpan.FromHours(25))).Keys);
+        await client.PutAsJsonAsync($"/api/mcp/{server.Id}/tools", new McpToolsRequest(["read_gauge", "empty_tank"]));
+        workshop.Tools["open_valve"] = true;
+        tools = await ToolsAsync(TimeSpan.FromHours(25));
+        Assert.True(tools["open_valve"] is { Enabled: true, ReadOnly: false, NewSince: null });
+        Assert.True(tools["empty_tank"] is { Enabled: true, NewSince: null });
+
+        // Down, it says so, keeps its tools, and isn't asked again for an hour.
+        workshop.Down = true;
+        tools = await ToolsAsync(TimeSpan.FromHours(25));
+        Assert.Equal(3, tools.Count);
+        Assert.StartsWith("Couldn't list its tools", server.LastError, StringComparison.Ordinal);
+        workshop.Down = false;
+        await ToolsAsync(TimeSpan.FromMinutes(30));
+        Assert.NotNull(server.LastError);
+        await ToolsAsync(TimeSpan.FromMinutes(31));
+        Assert.Null(server.LastError);
+
+        // Refreshed by the user, what the server says now goes.
+        server = await (await client.PostAsync($"/api/mcp/{server.Id}/refresh", null)).ReadAsync<McpServerView>();
+        Assert.True(server.Tools.Single(t => t.Name == "open_valve").ReadOnly);
+
+        // Two weeks on, a tool nobody switched on is no longer news.
+        workshop.Tools["paint_door"] = false;
+        Assert.NotNull((await ToolsAsync(TimeSpan.FromHours(25)))["paint_door"].NewSince);
+        Assert.NotNull((await ToolsAsync(TimeSpan.FromDays(8)))["paint_door"].NewSince);
+        Assert.Null((await ToolsAsync(TimeSpan.FromDays(7)))["paint_door"].NewSince);
+    }
+
+    [Fact]
+    public async Task A_call_to_a_tool_the_server_has_dropped_finds_that_out()
+    {
+        var workshop = new Workshop();
+        await using var house = await workshop.StartAsync();
+        var handler = house.GetTestServer().CreateHandler();
+        await using var app = new FamiliarAppFactory(await postgres.CreateDatabaseAsync(),
+            services: s => s.AddHttpClient(nameof(McpTools)).ConfigurePrimaryHttpMessageHandler(() => handler));
+        app.Llm.ThenCall("shop_read_gauge", "{}").ThenSay("[sad:0.4] It's changed.").ThenSay("[relaxed:0.5] Hello.");
+        var client = await SignedInAsync(app, "renamer");
+        await client.PostAsJsonAsync("/api/mcp", new McpServerRequest("shop", "http://shop.test/mcp", null));
+        workshop.Tools.Remove("read_gauge");
+        workshop.Tools["gauge_read"] = true;
+
+        await using var stream = await SseClient.ConnectAsync(client);
+        await stream.ReadUntilAsync(EventTypes.Ready);
+        await client.PostAsJsonAsync("/api/conversation/messages", new SendMessageRequest("what's the gauge say?", "UTC"));
+        await stream.ReadUntilStateAsync(FamiliarState.Idle);
+        Assert.Contains("no longer has read_gauge", app.Llm.LastPrompt!.Last(m => m.Role == ChatRole.Tool).Content, StringComparison.Ordinal);
+
+        // Known from then on, and the new one waits for the user.
+        await client.PostAsJsonAsync("/api/conversation/messages", new SendMessageRequest("hello", "UTC"));
+        await stream.ReadUntilStateAsync(FamiliarState.Idle);
+        Assert.DoesNotContain(app.Llm.LastTools!, t => t.Name is "shop_read_gauge" or "shop_gauge_read");
+        var tools = (await client.GetFromJsonAsync<List<McpServerView>>("/api/mcp", Api.Json))!.Single().Tools;
+        Assert.True(tools.Single(t => t.Name == "gauge_read") is { Enabled: false, NewSince: not null });
     }
 
     [Fact]

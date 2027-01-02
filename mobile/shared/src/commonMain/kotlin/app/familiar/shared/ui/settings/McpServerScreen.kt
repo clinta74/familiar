@@ -38,6 +38,7 @@ internal fun mcpStatus(server: McpServerView, withHost: Boolean = true): String 
             ?: listOfNotNull(
                 "signed in".takeIf { server.auth == McpAuth.SIGN_IN },
                 server.refreshedAt?.let { "${server.tools.count { it.enabled }} of ${server.tools.size} tools on" },
+                server.tools.count { it.newSince != null }.takeIf { it > 0 }?.let { "$it new" },
             ).joinToString(" · ").ifEmpty { null },
     ).joinToString(" · ")
 
@@ -119,7 +120,8 @@ fun McpServerScreen(session: FamiliarSession, id: String, onBack: () -> Unit) {
                             Muted(
                                 "${current.tools.count { it.enabled }} of ${current.tools.size} on. Anything that isn't marked read-only " +
                                     "asks you first. Switch on as many as you like: each message is offered the ones, across " +
-                                    "all your servers, that fit it best.",
+                                    "all your servers, that fit it best. The server is asked again once a day; any tools it adds are " +
+                                    "marked new, and stay off until you switch them on.",
                             )
                             current.tools.forEach { tool ->
                                 Divider()
@@ -134,7 +136,7 @@ fun McpServerScreen(session: FamiliarSession, id: String, onBack: () -> Unit) {
                                     })
                                     Column(Modifier.weight(1f).fillMaxWidth()) {
                                         Text(
-                                            tool.name + if (tool.readOnly) "  · reads" else "  · asks first",
+                                            tool.name + (if (tool.readOnly) "  · reads" else "  · asks first") + (if (tool.newSince != null) "  · new" else ""),
                                             fontFamily = FontFamily.Monospace,
                                             style = MaterialTheme.typography.bodySmall,
                                         )
