@@ -158,9 +158,12 @@ public static partial class HomeLights
         return [.. lights.Where(d => Words(d.Name) is var name && rest.All(name.Contains))];
     }
 
+    /// <summary>With straight apostrophes: "Liz’s fan", as a model likes to write it, isn't a name Home Assistant knows.</summary>
+    internal static string Plain(string text) => text.Replace('’', '\'').Replace('‘', '\'');
+
     /// <summary>Lower case, "one" as 1 and "lamps" as lamp, so what's heard and what's written meet.</summary>
-    private static List<string> Words(string text) =>
-        [.. Word().Matches(text.ToLowerInvariant().Replace("'", "", StringComparison.Ordinal).Replace("’", "", StringComparison.Ordinal))
+    internal static List<string> Words(string text) =>
+        [.. Word().Matches(Plain(text).ToLowerInvariant().Replace("'", "", StringComparison.Ordinal))
             .Select(m => m.Value)
             .Select(w => Array.IndexOf(Digits, w) is >= 0 and var n ? n.ToString(CultureInfo.InvariantCulture)
                 : w.Length > 3 && w.EndsWith('s') && !w.EndsWith("ss", StringComparison.Ordinal) ? w[..^1] : w)];

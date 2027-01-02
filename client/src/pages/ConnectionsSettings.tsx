@@ -438,8 +438,8 @@ function HomeAssistant() {
       <h3>Home Assistant</h3>
       <p className="muted">
         Your familiar can work the devices you’ve exposed to Assist in Home Assistant — “turn off the kitchen light”,
-        “is the garage door open?”. Change which devices in Home Assistant: Settings → Voice assistants → Expose, then
-        refresh here. Unlocking doors and opening the garage ask you first.
+        “is the garage door open?”. Change which devices in Home Assistant: Settings → Voice assistants → Expose.
+        New ones are found within a few minutes, or press Refresh. Unlocking doors and opening the garage ask you first.
       </p>
       {connected && home && (
         <div className="mcp-server">

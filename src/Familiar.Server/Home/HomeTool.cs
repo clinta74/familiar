@@ -25,17 +25,17 @@ public sealed partial class HomeTool(HomeAssistant home, HomeAssistantLink link)
 
     private static readonly string[] Whats = ["do", "check"];
 
-    private readonly IReadOnlyList<HomeDevice> _devices = HomeAssistant.DevicesOf(link);
+    private IReadOnlyList<HomeDevice> _devices = HomeAssistant.DevicesOf(link);
 
     public ToolDefinition Definition => new(
         "home",
-        "Works the user's smart home through Home Assistant: switches lights and plugs on and off, sets a light's " +
-        "brightness or colour, sets the heating, opens and closes blinds, locks doors, plays and pauses media, and " +
+        "Works the user's smart home through Home Assistant: switches lights, plugs and fans on and off, sets a light's " +
+        "brightness or colour or a fan's speed, sets the heating, opens and closes blinds, locks doors, plays and pauses media, and " +
         "reads its sensors - temperatures inside and out, a weather station, humidity, doors and windows. Never guess " +
         "how anything in the house is - a temperature, whether something's on - ask it; and when the user asks what " +
         "Home Assistant or a sensor says, check before ever saying you can't see it. " +
         "do: say the command simply, as you would to a smart speaker, naming the device or room (\"turn off the " +
-        "kitchen light\", \"set the temperature in the hall to 21\", \"is the garage door open\"); " +
+        "kitchen light\", \"set the temperature in the hall to 21\", \"set the office fan to speed 3\", \"is the garage door open\"); " +
         "each change is a new call, and say the device's name, never \"it\". check: how things are " +
         "now, in a room or the whole house." + Listed(),
         ToolSchema.Object(
@@ -116,6 +116,12 @@ public sealed partial class HomeTool(HomeAssistant home, HomeAssistantLink link)
 
     private async Task<ToolResult> CheckAsync(string? room, CancellationToken ct)
     {
+        // Read out as all there is, so it has to be: a fan added a moment ago is one of them.
+        if (await home.LinkAsync(link.AccountId, HomeAssistant.FreshForCheck, ct) is { } fresh)
+        {
+            _devices = HomeAssistant.DevicesOf(fresh);
+        }
+
         if (_devices.Count == 0)
         {
             return ToolResult.Failure("Familiar can't see which devices are exposed. Use do with a question instead, e.g. \"is the kitchen light on\".");
@@ -123,7 +129,7 @@ public sealed partial class HomeTool(HomeAssistant home, HomeAssistantLink link)
 
         var devices = string.IsNullOrEmpty(room) || Everywhere().IsMatch(room)
             ? _devices
-            : [.. _devices.Where(d => Mentions(d.Area, room) || Mentions(d.Name, room))];
+            : [.. _devices.Where(d => Mentions(d.Area, room) || Mentions(d.Name, room) || Fits(d, room))];
         if (devices.Count == 0)
         {
             return ToolResult.Failure($"No room or device called “{room}”. The rooms are: {string.Join(", ", _devices.Select(d => d.Area ?? "no room").Distinct())}.");
@@ -157,6 +163,13 @@ public sealed partial class HomeTool(HomeAssistant home, HomeAssistantLink link)
         if (state["brightness"] is JsonValue brightness && brightness.TryGetValue<double>(out var b))
         {
             say.Append($", {Math.Round(b / 255 * 100)}%");
+        }
+
+        // Off, a fan still says the speed it was last at. In steps, which is how they're numbered and asked for.
+        if (now == "on" && state["speed"] is JsonValue speed && speed.TryGetValue<double>(out var at))
+        {
+            var speeds = state["speed_step"] is JsonValue each && each.TryGetValue<double>(out var step) && step > 0 ? (int)Math.Round(100 / step) : 0;
+            say.Append(speeds is > 1 and < 100 ? $", speed {Math.Round(at * speeds / 100)} of {speeds}" : $", {Math.Round(at)}%");
         }
 
         if (state["target"] is JsonValue target)
@@ -204,17 +217,48 @@ public sealed partial class HomeTool(HomeAssistant home, HomeAssistantLink link)
     private static bool Mentions(string? name, string said) =>
         name is not null && (name.Contains(said, StringComparison.OrdinalIgnoreCase) || said.Contains(name, StringComparison.OrdinalIgnoreCase));
 
+    /// <summary>Words of a check that don't say what to check, in <see cref="HomeLights.Words"/>' form ("status" as statu).</summary>
+    private static readonly HashSet<string> CheckFiller = new(StringComparer.Ordinal)
+    {
+        "the", "a", "my", "our", "of", "in", "on", "at", "for", "and", "all", "any", "every", "each", "check", "get", "read", "what", "how", "is", "are",
+        "status", "statu", "statuse", "state", "speed", "setting", "level", "current", "currently", "now", "device", "house", "home",
+    };
+
+    /// <summary>Every word that says anything is in its name or room: "fans", "the status of all the bedroom lamps".</summary>
+    private static bool Fits(HomeDevice device, string said)
+    {
+        var words = HomeLights.Words(said).Where(w => !CheckFiller.Contains(w)).ToList();
+        var known = HomeLights.Words($"{device.Name} {device.Area}");
+        return words.Count > 0 && words.All(known.Contains);
+    }
+
     private static string Count(int n) => n == 1 ? "1 device" : $"{n} devices";
 
     /// <summary>The devices by room: "Kitchen: Kitchen light, Kettle".</summary>
     private static IEnumerable<string> Rooms(IEnumerable<HomeDevice> devices) =>
-        devices.GroupBy(d => d.Area).Select(g => $"{g.Key ?? "Elsewhere"}: {string.Join(", ", g.Select(d => d.Name))}");
+        devices.GroupBy(d => d.Area).Select(g => $"{g.Key ?? "Elsewhere"}: {string.Join(", ", g.Select(d => d.Name).Distinct())}");
 
     private string Listed() => _devices.Count == 0 ? "" : $" Its devices: {Rooms(_devices, MaxListed)}";
 
-    /// <summary>The devices by room, for a description: as many rooms as fit in <paramref name="max"/>.</summary>
+    private static bool IsSensor(HomeDevice device) =>
+        device.Id.StartsWith("sensor.", StringComparison.Ordinal) || device.Id.StartsWith("binary_sensor.", StringComparison.Ordinal);
+
+    /// <summary>
+    /// The devices by room, for a description: as many rooms as fit in <paramref name="max"/>. When they
+    /// don't all, sensors are the first to go, leaving only where they are: a house has dozens, and
+    /// a fan pushed off the end by them is a fan the model says isn't there.
+    /// </summary>
     internal static string Rooms(IEnumerable<HomeDevice> devices, int max)
     {
+        var all = devices.ToList();
+        var sensors = all.Where(IsSensor).ToList();
+        if (sensors.Count > 0 && Rooms(all).Sum(r => r.Length + 2) > max)
+        {
+            var places = $"Sensors, by name with check, in: {string.Join(", ", sensors.Select(s => s.Area ?? "no room").Distinct())}.";
+            return $"{Rooms(all.Except(sensors), Math.Max(0, max - places.Length - 1))} {places}".Trim();
+        }
+
+        devices = all;
         var listed = new StringBuilder();
         foreach (var room in Rooms(devices))
         {

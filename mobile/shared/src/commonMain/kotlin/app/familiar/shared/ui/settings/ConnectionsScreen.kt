@@ -209,7 +209,7 @@ private fun HomeAssistant(session: FamiliarSession) {
         }
     }
 
-    Muted("Your familiar can work the devices you've exposed to Assist in Home Assistant - \"turn off the kitchen light\", \"is the garage door open?\". Change which in Home Assistant (Settings, Voice assistants, Expose), then refresh here. Unlocking doors and opening the garage ask you first.")
+    Muted("Your familiar can work the devices you've exposed to Assist in Home Assistant - \"turn off the kitchen light\", \"is the garage door open?\". Change which in Home Assistant (Settings, Voice assistants, Expose): new ones are found within a few minutes, or press Refresh. Unlocking doors and opening the garage ask you first.")
     val connected = home?.connected == true
     home?.takeIf { connected }?.let { linked ->
         Divider()

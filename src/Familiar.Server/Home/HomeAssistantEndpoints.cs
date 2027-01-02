@@ -1,5 +1,4 @@
 using System.Security.Cryptography;
-using System.Text.Json;
 using Familiar.Domain.Hooks;
 using Familiar.Persistence;
 using Familiar.Server.Auth;
@@ -29,8 +28,6 @@ public sealed record HomeAssistantRequest(string? Url, string? Token);
 /// <summary>Settings' Home Assistant connection (BACKLOG item 29): connect, refresh the device list, disconnect.</summary>
 public static class HomeAssistantEndpoints
 {
-    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
-
     public static void Map(IEndpointRouteBuilder routes)
     {
         var group = routes.MapGroup("/api/home-assistant").RequireAuthorization();
@@ -108,13 +105,13 @@ public static class HomeAssistantEndpoints
 
         link.ProtectedUrl = home.Protector.Protect(url.AbsoluteUri);
         link.ProtectedToken = home.Protector.Protect(token);
-        await RefreshDevicesAsync(link, url, token, home, clock, ct);
+        await home.RefreshAsync(link, url, token, ct);
         await context.SaveChangesAsync(ct);
         return Results.Ok(View(link, home));
     }
 
     private static async Task<IResult> RefreshAsync(
-        HttpContext http, IDbContextFactory<FamiliarDbContext> db, HomeAssistant home, TimeProvider clock, CancellationToken ct)
+        HttpContext http, IDbContextFactory<FamiliarDbContext> db, HomeAssistant home, CancellationToken ct)
     {
         var accountId = http.User.AccountId()!.Value;
         await using var context = await db.CreateDbContextAsync(ct);
@@ -123,7 +120,7 @@ public static class HomeAssistantEndpoints
             return Results.NotFound();
         }
 
-        await RefreshDevicesAsync(link, new Uri(home.Protector.Unprotect(link.ProtectedUrl)), home.Protector.Unprotect(link.ProtectedToken), home, clock, ct);
+        await home.RefreshAsync(link, new Uri(home.Protector.Unprotect(link.ProtectedUrl)), home.Protector.Unprotect(link.ProtectedToken), ct);
         await context.SaveChangesAsync(ct);
         return Results.Ok(View(link, home));
     }
@@ -134,23 +131,5 @@ public static class HomeAssistantEndpoints
         await using var context = await db.CreateDbContextAsync(ct);
         await context.HomeAssistantLinks.Where(h => h.AccountId == accountId).ExecuteDeleteAsync(ct);
         return Results.NoContent();
-    }
-
-    /// <summary>
-    /// Asks which devices are exposed. A failure is recorded, not thrown: commands still work
-    /// without the list (Assist knows its devices), only "check" and the model's view of them don't.
-    /// </summary>
-    private static async Task RefreshDevicesAsync(HomeAssistantLink link, Uri url, string token, HomeAssistant home, TimeProvider clock, CancellationToken ct)
-    {
-        try
-        {
-            link.DevicesJson = JsonSerializer.Serialize(await home.ExposedAsync(url, token, ct), Json);
-            link.RefreshedAt = clock.GetUtcNow();
-            link.LastError = null;
-        }
-        catch (HomeAssistantException exception)
-        {
-            link.LastError = exception.Message.Length <= 500 ? exception.Message : exception.Message[..500];
-        }
     }
 }

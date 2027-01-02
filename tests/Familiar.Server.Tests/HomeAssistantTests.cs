@@ -33,6 +33,15 @@ public sealed partial class HomeAssistantTests(PostgresFixture postgres)
         public List<(string Text, string? Agent)> Commands { get; } = [];
         public List<string> Lights { get; } = [];
 
+        /// <summary>Added to Assist since: a fan, as the user would add one.</summary>
+        public bool HasFan { get; set; }
+
+        /// <summary>Whether the websocket answers at all.</summary>
+        public bool Down { get; set; }
+
+        /// <summary>How many times the exposed devices were asked for.</summary>
+        public int Asked { get; private set; }
+
         private House(WebApplication app) => _app = app;
 
         public TestServer Server => _app.GetTestServer();
@@ -52,6 +61,7 @@ public sealed partial class HomeAssistantTests(PostgresFixture postgres)
                 ["light.hall"] = new() { ["id"] = "light.hall", ["name"] = "Hall light", ["area"] = "Hall", ["state"] = "off", ["modes"] = new JsonArray("brightness") },
                 ["light.porch"] = new() { ["id"] = "light.porch", ["name"] = "Porch light", ["area"] = "Porch", ["state"] = "off", ["modes"] = new JsonArray("onoff") },
                 ["lock.front_door"] = new() { ["id"] = "lock.front_door", ["name"] = "Front door", ["area"] = "Hall", ["state"] = "locked" },
+                ["fan.sams"] = new() { ["id"] = "fan.sams", ["name"] = "Sam's Fan", ["area"] = "Main Bedroom", ["state"] = "on", ["speed"] = 42, ["speed_step"] = 100.0 / 12 },
                 ["switch.heater"] = new() { ["id"] = "switch.heater", ["name"] = "Heater", ["area"] = "Shed", ["state"] = "off" },
             };
 
@@ -103,13 +113,20 @@ public sealed partial class HomeAssistantTests(PostgresFixture postgres)
                 var ids = JsonNode.Parse(SetIds().Match(template).Groups[1].Value)!.AsArray().Select(i => i!.GetValue<string>()).ToHashSet();
                 var wantsState = template.Contains("s.state", StringComparison.Ordinal);
                 var found = new JsonArray([.. states.Values.Where(s => ids.Contains(s["id"]!.GetValue<string>())).Select(s => wantsState
-                    ? new JsonObject { ["id"] = s["id"]!.DeepClone(), ["state"] = s["state"]!.DeepClone(), ["brightness"] = s["brightness"]?.DeepClone(), ["unit"] = null, ["modes"] = s["modes"]?.DeepClone() }
+                    ? new JsonObject { ["id"] = s["id"]!.DeepClone(), ["state"] = s["state"]!.DeepClone(), ["brightness"] = s["brightness"]?.DeepClone(), ["unit"] = null, ["modes"] = s["modes"]?.DeepClone(), ["speed"] = s["speed"]?.DeepClone(), ["speed_step"] = s["speed_step"]?.DeepClone() }
                     : new JsonObject { ["id"] = s["id"]!.DeepClone(), ["name"] = s["name"]!.DeepClone(), ["area"] = s["area"]!.DeepClone() })]);
                 return Results.Text(found.ToJsonString(), "text/plain");
             });
 
             app.Map("/api/websocket", async (HttpContext http) =>
             {
+                house.Asked++;
+                if (house.Down)
+                {
+                    http.Response.StatusCode = StatusCodes.Status502BadGateway;
+                    return;
+                }
+
                 using var socket = await http.WebSockets.AcceptWebSocketAsync();
                 await SendAsync(socket, new JsonObject { ["type"] = "auth_required" });
                 var auth = await ReceiveAsync(socket);
@@ -134,6 +151,7 @@ public sealed partial class HomeAssistantTests(PostgresFixture postgres)
                             ["lock.front_door"] = new JsonObject { ["conversation"] = true },
                             ["light.hall"] = new JsonObject { ["conversation"] = true },
                             ["light.porch"] = new JsonObject { ["conversation"] = true },
+                            ["fan.sams"] = new JsonObject { ["conversation"] = house.HasFan },
                             ["switch.heater"] = new JsonObject { ["conversation"] = false, ["cloud.alexa"] = true },
                         },
                     },
@@ -224,6 +242,88 @@ public sealed partial class HomeAssistantTests(PostgresFixture postgres)
     {
         var read = HomeLights.Setting(to);
         Assert.Equal(expected, read is null ? null : $"{read.Brightness} {read.Colour?.Name}".Trim());
+    }
+
+    [Fact]
+    public void Sensors_give_way_to_what_can_be_worked_in_a_long_list()
+    {
+        HomeDevice[] devices =
+        [
+            .. Enumerable.Range(1, 60).Select(i => new HomeDevice($"sensor.weather_{i}", $"Weather Station Reading {i}", "Garden")),
+            new("fan.spare", "Spare Fan", "Spare Bedroom"), new("light.spare", "Spare Lamp", "Spare Bedroom"), new("switch.spare", "Spare Lamp", "Spare Bedroom"),
+        ];
+        Assert.Equal("Spare Bedroom: Spare Fan, Spare Lamp. Sensors, by name with check, in: Garden.", HomeTool.Rooms(devices, HomeTool.MaxListed));
+        Assert.Contains("Garden: Weather Station Reading 60. ", HomeTool.Rooms(devices.Skip(59), HomeTool.MaxListed), StringComparison.Ordinal);
+    }
+
+    /// <summary>A device added in Home Assistant is found without anyone pressing Refresh in Settings.</summary>
+    [Fact]
+    public async Task A_device_added_later_is_found()
+    {
+        await using var house = await House.StartAsync();
+        var handler = house.Server.CreateHandler();
+        var clock = new SteppedClock();
+        await using var app = new FamiliarAppFactory(await postgres.CreateDatabaseAsync(), clock: clock, services: s =>
+        {
+            s.AddHttpClient(nameof(HomeAssistant)).ConfigurePrimaryHttpMessageHandler(() => handler);
+            s.AddSingleton<HomeAssistantSockets>(new TestSockets(house.Server));
+        });
+        app.Llm
+            .ThenCall("home", """{"what": "check", "command": "main bedroom"}""").ThenSay("[relaxed:0.5] Sam's fan's on.")
+            .ThenCall("home", """{"what": "check", "command": "check the status of all fans"}""").ThenSay("[relaxed:0.5] Still on.")
+            .ThenSay("[relaxed:0.5] Hello.")
+            .ThenSay("[relaxed:0.5] Hello again.")
+            .ThenCall("home", """{"what": "do", "command": "set Sam’s fan to speed 3"}""").ThenSay("[relaxed:0.5] Trying.");
+        var client = app.CreateClient();
+        (await client.RegisterAsync("fanowner")).EnsureSuccessStatusCode();
+        await client.PutAsJsonAsync("/api/home-assistant", new HomeAssistantRequest("http://ha.test:8123", Token));
+        await using var stream = await SseClient.ConnectAsync(client);
+        await stream.ReadUntilAsync(EventTypes.Ready);
+        async Task SayAsync(string text)
+        {
+            await client.PostAsJsonAsync("/api/conversation/messages", new SendMessageRequest(text, "UTC"));
+            await stream.ReadUntilStateAsync(FamiliarState.Idle);
+        }
+
+        string Result() => app.Llm.LastPrompt!.Last(m => m.Role == ChatRole.Tool).Content;
+        string Described() => app.Llm.LastTools!.Single(t => t.Name == "home").Description;
+
+        // Added a minute after: too soon for a turn to ask again, but a check does.
+        house.HasFan = true;
+        clock.Step(TimeSpan.FromMinutes(1));
+        await SayAsync("how's the main bedroom?");
+        Assert.Contains("Sam's Fan (Main Bedroom): on, speed 5 of 12", Result(), StringComparison.Ordinal);
+
+        // And it's known from then on, and found by the kind of thing it is, the way the model asks.
+        await SayAsync("and the fans?");
+        Assert.Contains("Sam's Fan", Result(), StringComparison.Ordinal);
+        Assert.Contains("Main Bedroom: Sam's Fan", Described(), StringComparison.Ordinal);
+
+        // Home Assistant goes down: the list stays, and it's asked once, not on every turn.
+        house.Down = true;
+        clock.Step(TimeSpan.FromMinutes(6));
+        var asked = house.Asked;
+        await SayAsync("hello");
+        await SayAsync("hello again");
+        Assert.Equal(asked + 1, house.Asked);
+        Assert.Contains("Main Bedroom: Sam's Fan", Described(), StringComparison.Ordinal);
+
+        // Back, and with the fan taken out of Assist: a turn finds that by itself.
+        house.Down = false;
+        house.HasFan = false;
+        clock.Step(TimeSpan.FromMinutes(6));
+        await SayAsync("set the fan to three");
+        Assert.DoesNotContain("Sam's Fan", Described(), StringComparison.Ordinal);
+        Assert.Equal("set Sam's fan to speed 3", house.Commands[^1].Text);
+    }
+
+    private sealed class SteppedClock : TimeProvider
+    {
+        private TimeSpan _ahead;
+
+        public void Step(TimeSpan by) => _ahead += by;
+
+        public override DateTimeOffset GetUtcNow() => base.GetUtcNow() + _ahead;
     }
 
     [Fact]

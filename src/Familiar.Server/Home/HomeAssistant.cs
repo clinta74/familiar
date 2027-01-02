@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.WebSockets;
@@ -48,21 +49,38 @@ public class HomeAssistantSockets
 /// "turn off the lounge" or "is the garage door open" without the familiar knowing entity ids. Lights'
 /// brightness and colour are the exception: those are set directly (see <see cref="HomeLights"/>).
 /// The exposed list (the websocket; it needs an administrator's token) is only for the model's
-/// sake, so it knows what's there, and for "check", which reads their states.
+/// sake, so it knows what's there, and for "check", which reads their states. It's kept on the link and
+/// asked for again as it ages, so a device added there is found without anyone pressing Refresh.
 /// </summary>
 public sealed partial class HomeAssistant(
     IDbContextFactory<FamiliarDbContext> db,
     IDataProtectionProvider protection,
     IHttpClientFactory httpFactory,
-    HomeAssistantSockets sockets)
+    HomeAssistantSockets sockets,
+    TimeProvider clock,
+    ILogger<HomeAssistant> logger)
 {
-    /// <summary>At most this many devices are remembered: the list goes into the tool's description.</summary>
-    public const int MaxDevices = 80;
+    /// <summary>At most this many devices are remembered. What the model is told of them is cut separately.</summary>
+    public const int MaxDevices = 250;
+
+    /// <summary>How old the device list may be when a turn starts, and when it's about to be read out.</summary>
+    public static readonly TimeSpan FreshForTurn = TimeSpan.FromMinutes(5), FreshForCheck = TimeSpan.FromSeconds(30);
+
+    /// <summary>A turn waits this long for a newer list, then goes on with the one it has.</summary>
+    private static readonly TimeSpan RefreshPatience = TimeSpan.FromSeconds(1);
+
+    private static readonly TimeSpan RefreshTimeout = TimeSpan.FromSeconds(20);
 
     /// <summary>Assist's built-in agent: local, quick, and the same answer every time.</summary>
     public const string AgentId = "conversation.home_assistant";
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
+    /// <summary>
+    /// The last refresh of each link, running or done. Kept whether or not it worked, so a Home
+    /// Assistant that's down holds up one turn in a while rather than every one.
+    /// </summary>
+    private readonly ConcurrentDictionary<Guid, (DateTimeOffset At, Task Done)> _refreshes = new();
 
     internal IDataProtector Protector { get; } = protection.CreateProtector("Familiar.Home.Assistant");
 
@@ -76,9 +94,89 @@ public sealed partial class HomeAssistant(
         return await context.HomeAssistantLinks.AsNoTracking().FirstOrDefaultAsync(h => h.AccountId == accountId, ct);
     }
 
+    /// <summary>The account's Home Assistant, its device list no older than <paramref name="maxAge"/> if it answers promptly.</summary>
+    public async Task<HomeAssistantLink?> LinkAsync(Guid accountId, TimeSpan maxAge, CancellationToken ct)
+    {
+        if (await LinkAsync(accountId, ct) is not { } link)
+        {
+            return null;
+        }
+
+        var now = clock.GetUtcNow();
+        if (link.RefreshedAt is { } at && now - at < maxAge)
+        {
+            return link;
+        }
+
+        Task refresh;
+        lock (_refreshes)
+        {
+            var last = _refreshes.GetValueOrDefault(link.Id);
+            refresh = last.Done is not null && (!last.Done.IsCompleted || now - last.At < maxAge) ? last.Done : RefreshInBackgroundAsync(link);
+            if (refresh != last.Done)
+            {
+                _refreshes[link.Id] = (now, refresh);
+            }
+        }
+
+        if (!refresh.IsCompleted)
+        {
+            await Task.WhenAny(refresh, Task.Delay(RefreshPatience, ct));
+            ct.ThrowIfCancellationRequested();
+        }
+
+        return await LinkAsync(accountId, ct);
+    }
+
+    /// <summary>Refreshes on its own time, not the turn's: cut short with it, the next turn would only start again.</summary>
+    private Task RefreshInBackgroundAsync(HomeAssistantLink link) => Task.Run(async () =>
+    {
+        try
+        {
+            using var timeout = new CancellationTokenSource(RefreshTimeout);
+            var (url, token) = Open(link);
+            await RefreshAsync(link, url, token, timeout.Token);
+
+            // Only if it's still this connection: it may have been changed or dropped meanwhile.
+            await using var context = await db.CreateDbContextAsync(timeout.Token);
+            await context.HomeAssistantLinks
+                .Where(h => h.Id == link.Id && h.ProtectedUrl == link.ProtectedUrl && h.ProtectedToken == link.ProtectedToken)
+                .ExecuteUpdateAsync(set => set
+                    .SetProperty(h => h.DevicesJson, link.DevicesJson)
+                    .SetProperty(h => h.RefreshedAt, link.RefreshedAt)
+                    .SetProperty(h => h.LastError, link.LastError), timeout.Token);
+        }
+        catch (Exception exception)
+        {
+            // The list it had still does.
+            LogRefreshFailed(exception);
+        }
+    });
+
+    /// <summary>
+    /// Asks which devices are exposed, onto the link. A failure is recorded, not thrown: commands still
+    /// work without the list (Assist knows its devices), only "check" and the model's view of them don't.
+    /// </summary>
+    internal async Task RefreshAsync(HomeAssistantLink link, Uri url, string token, CancellationToken ct)
+    {
+        try
+        {
+            link.DevicesJson = JsonSerializer.Serialize(await ExposedAsync(url, token, ct), Json);
+            link.RefreshedAt = clock.GetUtcNow();
+            link.LastError = null;
+        }
+        catch (HomeAssistantException exception)
+        {
+            link.LastError = exception.Message.Length <= 500 ? exception.Message : exception.Message[..500];
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Couldn't refresh the devices from Home Assistant")]
+    private partial void LogRefreshFailed(Exception exception);
+
     /// <summary>The <c>home</c> tool, for an account that's connected Home Assistant, and <c>set_lights</c> if it has any.</summary>
     public async Task<IReadOnlyList<ITool>> ToolsForAsync(Guid accountId, CancellationToken ct) =>
-        await LinkAsync(accountId, ct) is not { } link ? []
+        await LinkAsync(accountId, FreshForTurn, ct) is not { } link ? []
         : DevicesOf(link).Any(HomeLights.IsLight) ? [new HomeTool(this, link), new SetLightsTool(this, link)]
         : [new HomeTool(this, link)];
 
@@ -113,7 +211,7 @@ public sealed partial class HomeAssistant(
     {
         var (url, token) = Open(link);
         using var response = await SendAsync(url, token, HttpMethod.Post, "api/conversation/process",
-            new JsonObject { ["text"] = text, ["agent_id"] = AgentId }, ct);
+            new JsonObject { ["text"] = HomeLights.Plain(text), ["agent_id"] = AgentId }, ct);
         var body = await response.Content.ReadFromJsonAsync<JsonObject>(ct) ?? [];
         var answer = body["response"] as JsonObject ?? [];
         var speech = answer["speech"]?["plain"]?["speech"]?.GetValue<string>() ?? "";
@@ -167,6 +265,7 @@ public sealed partial class HomeAssistant(
             {"id": s.entity_id, "state": s.state, "unit": s.attributes.get('unit_of_measurement'),
              "brightness": s.attributes.get('brightness'), "target": s.attributes.get('temperature'),
              "current": s.attributes.get('current_temperature'), "position": s.attributes.get('current_position'),
+             "speed": s.attributes.get('percentage'), "speed_step": s.attributes.get('percentage_step'),
              "playing": s.attributes.get('media_title'), "modes": s.attributes.get('supported_color_modes')}
             """, ct);
     }
