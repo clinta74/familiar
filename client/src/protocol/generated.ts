@@ -116,6 +116,14 @@ export interface ConfirmRequest {
   approve: boolean;
 }
 
+/** A new account for the home. */
+export interface CreateHomeAccountRequest {
+  /** What the household calls it ("Home"). */
+  name: string | null;
+  /** It uses the Home Assistant connection of whoever's asking. */
+  homeAssistant?: boolean;
+}
+
 export interface CreateHouseholdRequest {
   /** What the household's called. */
   name: string | null;
@@ -308,8 +316,8 @@ export interface HouseholdDetailView {
 }
 
 export interface HouseholdHomeRequest {
-  /** Whether the account asking is the home's, which its speakers belong to. */
-  home: boolean;
+  /** Who in the household is to be the home's account, which its speakers belong to; null for none. */
+  accountId: string | null;
 }
 
 /** An invitation to join a household, as the person asked sees it. */
@@ -350,8 +358,8 @@ export interface HouseholdMemberView {
   /** It's the person asking. */
   you: boolean;
   /**
-   * The person asking can take them out of it (themselves, or anyone if they've been in it
-   * longest).
+   * The person asking can take them out of it (themselves, or anyone if it's them who looks after
+   * it).
    */
   canRemove: boolean;
   /** Theirs is the home's account, which its speakers belong to. */

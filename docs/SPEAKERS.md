@@ -23,7 +23,7 @@ speaker at all are in [DEVICES.md](DEVICES.md); the program that runs on the Pi 
 ```
  Household
  ├─ people ............ an account each, as now
- └─ the home's account  one of its members, chosen in Settings > Household
+ └─ the home's account  set up by an administrator in Settings > Household
      ├─ familiar, voice, Home Assistant, timers, lists
      ├─ wake words .... the built-in ones, and any uploaded
      └─ speakers
@@ -31,9 +31,14 @@ speaker at all are in [DEVICES.md](DEVICES.md); the program that runs on the Pi 
          └─ Kitchen       room, settings, its own conversation
 ```
 
-**The home's account** is an ordinary login that has been given the job. It gives itself: signed in as it,
-Settings > Household > "This is the home's account". Nobody else can do it for them, because it lets
-everyone in the household change that account's speakers. That's all it lets them do: not read its
+**The home's account** is an ordinary login that has been given the job. An administrator who's in the
+household sets it up from their own account, in a browser: Settings > Household > **Set up the home's
+account**. That makes the account, puts it in the household and, if they say so, lets it use their Home
+Assistant connection (a copy: if the address or token changes, change it there too). Nobody has its
+password, and adding speakers doesn't need it; to sign in as it, an administrator gives it one in Users.
+They can choose someone who's in the household already instead.
+
+It lets everyone in the household change that account's speakers, and no more than that: not read its
 conversations, or change its familiar or Home Assistant. An account with no household can have speakers
 too; then only it looks after them.
 
@@ -196,6 +201,6 @@ C can be built and tested with one Pi and pretend speakers, but its numbers need
 ## 11. Decided, unless changed
 
 - One home account per household. A second, for a child's room with a different character, can come later.
-- Everyone in the household can look after the speakers; only the home's account can give or take back that job.
+- Everyone in the household can look after the speakers; an administrator who's in it decides which account is the home's.
 - The nearest speaker answers, not all of them, and not the one in the room that was named.
 - Unlocking and the like stay refused from a speaker.

@@ -962,6 +962,10 @@ namespace Familiar.Persistence.Migrations
                         .HasColumnType("character varying(24)")
                         .HasColumnName("invited_by");
 
+                    b.Property<DateTimeOffset?>("NotifiedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("notified_at");
+
                     b.HasKey("Id")
                         .HasName("pk_household_invitations");
 

@@ -27,10 +27,9 @@ a microphone across a room, and being heard over its own voice.
   itself: a USB speakerphone, or the reSpeaker XVF3800 with its USB firmware.
 - **Familiar's server from this version or later,** to add a speaker. One that's signed in already
   carries on with an older server, set by its own file.
-- **An account for the home,** made on the website like anyone's. Anyone in the room talks as that
-  account, so don't use your own. Put it in your household, and as that account choose Settings >
-  Household > "Make this the home's account". Then everyone in the household can add speakers and
-  change them.
+- **An account for the home.** Anyone in the room talks as it, so don't use your own. An administrator
+  makes it on the website, in Settings > Household > "Set up the home's account". Then everyone in the
+  household can add speakers and change them.
 
 ## Setting it up
 

@@ -8,6 +8,7 @@ import app.familiar.shared.protocol.HouseholdMemberView
 import app.familiar.shared.protocol.HouseholdView
 import app.familiar.shared.ui.settings.Route
 import app.familiar.shared.ui.settings.householdAbout
+import app.familiar.shared.ui.settings.memberAbout
 import app.familiar.shared.ui.settings.removalQuestion
 import app.familiar.shared.ui.settings.whyNot
 import io.ktor.client.HttpClient
@@ -46,6 +47,15 @@ class HouseholdTests {
         assertTrue("it ends" in removalQuestion(household(alex), alex))
         assertTrue("stay with the others" in removalQuestion(household(alex, sam), alex))
         assertTrue("They keep their own account" in removalQuestion(household(alex, sam), sam))
+    }
+
+    @Test
+    fun the_homes_account_is_shown_as_it() {
+        val home = HouseholdMemberView("a3", "Home", at, you = false, canRemove = true, home = true)
+        assertEquals("The home's account: the speakers are its", memberAbout(home))
+        assertEquals("You", memberAbout(alex))
+        assertEquals(null, memberAbout(sam))
+        assertTrue("speakers keep working" in removalQuestion(household(alex, home), home))
     }
 
     @Test

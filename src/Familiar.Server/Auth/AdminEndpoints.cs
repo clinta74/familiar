@@ -256,7 +256,10 @@ public static class AdminEndpoints
             return TypedResults.NotFound();
         }
 
+        // A household ends with its last member, and its list, its calendar and who it's asked go with it.
+        var household = await db.HouseholdMembers.Where(m => m.AccountId == id).Select(m => (Guid?)m.HouseholdId).FirstOrDefaultAsync(ct);
         await db.Accounts.Where(a => a.Id == id).ExecuteDeleteAsync(ct);
+        await db.Households.Where(h => h.Id == household && !db.HouseholdMembers.Any(m => m.HouseholdId == h.Id)).ExecuteDeleteAsync(ct);
         loggers.CreateLogger(typeof(AdminEndpoints)).AdminDeletedUser(http.User.Identity?.Name ?? "?", username);
         return TypedResults.NoContent();
     }

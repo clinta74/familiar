@@ -114,6 +114,7 @@ public static class ProtocolCatalog
         typeof(Households.HouseholdNameRequest),
         typeof(Households.HouseholdInviteRequest),
         typeof(Households.HouseholdHomeRequest),
+        typeof(Households.CreateHomeAccountRequest),
 
         // The speakers in the home.
         typeof(Speakers.SpeakersView),

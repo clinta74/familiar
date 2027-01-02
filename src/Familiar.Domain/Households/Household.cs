@@ -18,7 +18,7 @@ public sealed class Household
 
     /// <summary>
     /// The member whose account is the home's: its speakers are theirs, and everyone in the household
-    /// can look after them (docs/SPEAKERS.md). Null until one of them takes the job.
+    /// can look after them (docs/SPEAKERS.md). An admin in the household makes it, or picks it. Null until then.
     /// </summary>
     public Guid? HomeAccountId { get; set; }
 
@@ -28,7 +28,8 @@ public sealed class Household
 /// <summary>
 /// Someone in a household. An account is in one at a time, so the account is the key. Whoever has
 /// been in it longest looks after it: only they can remove someone else. That's worked out, not
-/// stored, so there's always one, whoever leaves.
+/// stored, so there's always one, whoever leaves. Someone whose account is disabled, or the home's
+/// account, which nobody signs in as from day to day, only does if there's nobody else.
 /// </summary>
 public sealed class HouseholdMember
 {
@@ -57,6 +58,9 @@ public sealed class HouseholdInvitation
     public required string InvitedBy { get; init; }
 
     public DateTimeOffset CreatedAt { get; init; }
+
+    /// <summary>When they were told of it, out loud or by a browser or phone; until then it's offered as a notification.</summary>
+    public DateTimeOffset? NotifiedAt { get; set; }
 }
 
 /// <summary>

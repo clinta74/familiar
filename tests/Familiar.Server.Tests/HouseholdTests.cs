@@ -636,4 +636,138 @@ public sealed class HouseholdTests(PostgresFixture postgres)
         await using var db = Db(app);
         Assert.Empty(await db.Households.ToListAsync());
     }
+
+    private static async Task<List<NotificationView>> RecentAsync(HttpClient client) =>
+        await (await client.GetAsync("/api/notifications/recent")).ReadAsync<List<NotificationView>>();
+
+    /// <summary>The first account is the administrator: Alex.</summary>
+    [Fact]
+    public async Task An_administrator_makes_the_homes_account_from_their_own()
+    {
+        await using var app = new FamiliarAppFactory(await postgres.CreateDatabaseAsync());
+        var (alex, sam) = await HomeAsync(app);
+        var alexId = (await ViewAsync(alex)).Household!.Members.Single(m => m.You).AccountId;
+        await using (var db = Db(app))
+        {
+            db.HomeAssistantLinks.Add(new Familiar.Domain.Hooks.HomeAssistantLink { AccountId = alexId, ProtectedUrl = "url", ProtectedToken = "token", LastError = "then" });
+            await db.SaveChangesAsync();
+        }
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await sam.PostAsJsonAsync("/api/household/home", new CreateHomeAccountRequest("Home", true))).StatusCode);
+        await RefusedAsync("calls you", alex.PostAsJsonAsync("/api/household/home", new CreateHomeAccountRequest("")));
+        await RefusedAsync("Sam", alex.PostAsJsonAsync("/api/household/home", new CreateHomeAccountRequest("Sam")));
+
+        var made = await (await alex.PostAsJsonAsync("/api/household/home", new CreateHomeAccountRequest("Household Computer", true))).ReadAsync<HouseholdView>();
+        var home = made.Household!.Members.Single(m => m.Home == true);
+        Assert.Equal(("Household Computer", true), (home.Name, home.CanRemove));
+        await RefusedAsync("already", alex.PostAsJsonAsync("/api/household/home", new CreateHomeAccountRequest("Another")));
+
+        await using (var db = Db(app))
+        {
+            var account = await db.Accounts.SingleAsync(a => a.Id == home.AccountId);
+            Assert.Equal(("household_computer", Familiar.Domain.Accounts.AccountRole.User), (account.Username, account.Role));
+            var link = await db.HomeAssistantLinks.SingleAsync(h => h.AccountId == home.AccountId);
+            Assert.Equal(("url", "token", null), (link.ProtectedUrl, link.ProtectedToken, link.LastError));
+        }
+
+        // Nobody knows its password until an administrator sets one.
+        var computer = app.CreateClient();
+        (await alex.PostAsJsonAsync($"/api/admin/users/{home.AccountId}/password", new Familiar.Server.Auth.ResetPasswordRequest("a new password"))).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.OK, (await computer.LoginAsync("household_computer", "a new password")).StatusCode);
+
+        // Another one: this stops, and Sam's can't be picked by Sam. Someone who isn't in it can't be picked at all.
+        (await alex.PutAsJsonAsync("/api/household/home", new HouseholdHomeRequest(null))).EnsureSuccessStatusCode();
+        Assert.DoesNotContain((await ViewAsync(alex)).Household!.Members, m => m.Home == true);
+        await RefusedAsync("not in this household", alex.PutAsJsonAsync("/api/household/home", new HouseholdHomeRequest(Guid.NewGuid())));
+        (await alex.PutAsJsonAsync("/api/household/home", new HouseholdHomeRequest(home.AccountId))).EnsureSuccessStatusCode();
+        Assert.Equal(home.AccountId, (await ViewAsync(sam)).Household!.Members.Single(m => m.Home == true).AccountId);
+    }
+
+    [Fact]
+    public async Task Being_asked_to_join_is_a_notification_until_its_answered()
+    {
+        await using var app = new FamiliarAppFactory(await postgres.CreateDatabaseAsync());
+        var alex = await SignedInAsync(app, "alex_account");
+        var sam = await SignedInAsync(app, "sam_account");
+        (await alex.PostAsJsonAsync("/api/household", new CreateHouseholdRequest("Home", "Alex"))).EnsureSuccessStatusCode();
+        (await alex.PostAsJsonAsync("/api/household/invitations", new HouseholdInviteRequest("sam_account"))).EnsureSuccessStatusCode();
+
+        var told = Assert.Single(await RecentAsync(sam));
+        Assert.Equal("Alex has asked you to join Home", told.Title);
+        Assert.Contains("Settings", told.Body, StringComparison.Ordinal);
+        Assert.Empty(await RecentAsync(alex));
+
+        // The same one again, so a browser that's shown it knows it has; and gone once it's answered.
+        Assert.Equal(told.Id, Assert.Single(await RecentAsync(sam)).Id);
+        (await AcceptAsync(sam, told.Id, "Sam")).EnsureSuccessStatusCode();
+        Assert.Empty(await RecentAsync(sam));
+    }
+
+    [Fact]
+    public async Task Being_asked_to_join_is_said_where_theyre_listening()
+    {
+        await using var app = new FamiliarAppFactory(await postgres.CreateDatabaseAsync());
+        var alex = await SignedInAsync(app, "alex_account");
+        var sam = await SignedInAsync(app, "sam_account");
+        (await alex.PostAsJsonAsync("/api/household", new CreateHouseholdRequest("Home", "Alex"))).EnsureSuccessStatusCode();
+        await using var stream = await SseClient.ConnectAsync(sam, greet: false);
+        (await alex.PostAsJsonAsync("/api/household/invitations", new HouseholdInviteRequest("sam_account"))).EnsureSuccessStatusCode();
+
+        var notify = (await stream.ReadUntilAsync(EventTypes.Notify)).Last().Payload<NotifyEvent>();
+        Assert.Equal("Alex has asked you to join Home.", notify.Text);
+    }
+
+    [Fact]
+    public async Task What_you_added_is_still_yours_under_a_new_name()
+    {
+        await using var app = new FamiliarAppFactory(await postgres.CreateDatabaseAsync());
+        var (alex, sam) = await HomeAsync(app);
+        (await sam.PostAsJsonAsync("/api/shopping", new ShoppingItemRequest("milk"))).EnsureSuccessStatusCode();
+        (await sam.PutAsJsonAsync("/api/household/me", new HouseholdNameRequest("Sammy"))).EnsureSuccessStatusCode();
+
+        Assert.Null(Assert.Single(await ShoppingAsync(sam)).AddedBy);
+        Assert.Equal("Sammy", Assert.Single(await ShoppingAsync(alex)).AddedBy);
+    }
+
+    [Fact]
+    public async Task Someone_who_cant_sign_in_doesnt_keep_the_others_from_looking_after_it()
+    {
+        await using var app = new FamiliarAppFactory(await postgres.CreateDatabaseAsync());
+        var (alex, sam) = await HomeAsync(app);
+        var kim = await SignedInAsync(app, "kim_account");
+        await JoinAsync(alex, kim, "kim_account", "Kim");
+        var members = (await ViewAsync(alex)).Household!.Members.ToDictionary(m => m.Name, m => m.AccountId);
+        await RefusedAsync("Only Alex", sam.DeleteAsync($"/api/household/members/{members["Kim"]}"));
+
+        // The home's account can't be the one who decides, and nor can one that's disabled.
+        (await alex.PutAsJsonAsync("/api/household/home", new HouseholdHomeRequest(members["Sam"]))).EnsureSuccessStatusCode();
+        await using (var db = Db(app))
+        {
+            await db.Accounts.Where(a => a.Id == members["Alex"]).ExecuteUpdateAsync(a => a.SetProperty(x => x.IsDisabled, true));
+        }
+
+        await RefusedAsync("Only Kim", sam.DeleteAsync($"/api/household/members/{members["Alex"]}"));
+        Assert.All((await ViewAsync(kim)).Household!.Members, m => Assert.True(m.CanRemove));
+        (await kim.DeleteAsync($"/api/household/members/{members["Alex"]}")).EnsureSuccessStatusCode();
+        Assert.Equal(["Sam", "Kim"], (await ViewAsync(kim)).Household!.Members.Select(m => m.Name));
+    }
+
+    [Fact]
+    public async Task A_household_ends_when_the_last_account_in_it_is_deleted()
+    {
+        await using var app = new FamiliarAppFactory(await postgres.CreateDatabaseAsync());
+        var boss = await SignedInAsync(app, "boss");
+        var (alex, sam) = await HomeAsync(app);
+        (await SignedInAsync(app, "kim_account")).Dispose();
+        (await alex.PostAsJsonAsync("/api/household/invitations", new HouseholdInviteRequest("kim_account"))).EnsureSuccessStatusCode();
+        (await alex.PostAsJsonAsync("/api/shopping", new ShoppingItemRequest("milk"))).EnsureSuccessStatusCode();
+        var members = (await ViewAsync(alex)).Household!.Members;
+
+        (await boss.DeleteAsync($"/api/admin/users/{members[0].AccountId}")).EnsureSuccessStatusCode();
+        Assert.Equal("milk", Assert.Single(await ShoppingAsync(sam)).Text);
+        (await boss.DeleteAsync($"/api/admin/users/{members[1].AccountId}")).EnsureSuccessStatusCode();
+
+        await using var db = Db(app);
+        Assert.False(await db.Households.AnyAsync() || await db.HouseholdInvitations.AnyAsync() || await db.ShoppingItems.AnyAsync());
+    }
 }

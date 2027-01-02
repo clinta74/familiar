@@ -475,6 +475,27 @@
         "approve"
       ]
     },
+    "CreateHomeAccountRequest": {
+      "description": "A new account for the home.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "description": "What the household calls it (\"Home\").",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "homeAssistant": {
+          "description": "It uses the Home Assistant connection of whoever's asking.",
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "required": [
+        "name"
+      ]
+    },
     "CreateHouseholdRequest": {
       "type": "object",
       "properties": {
@@ -1142,13 +1163,17 @@
     "HouseholdHomeRequest": {
       "type": "object",
       "properties": {
-        "home": {
-          "description": "Whether the account asking is the home's, which its speakers belong to.",
-          "type": "boolean"
+        "accountId": {
+          "description": "Who in the household is to be the home's account, which its speakers belong to; null for none.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "uuid"
         }
       },
       "required": [
-        "home"
+        "accountId"
       ]
     },
     "HouseholdInvitationView": {
@@ -1247,7 +1272,7 @@
           "type": "boolean"
         },
         "canRemove": {
-          "description": "The person asking can take them out of it (themselves, or anyone if they've been in it longest).",
+          "description": "The person asking can take them out of it (themselves, or anyone if it's them who looks after it).",
           "type": "boolean"
         },
         "home": {

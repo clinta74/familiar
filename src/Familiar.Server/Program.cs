@@ -117,6 +117,7 @@ builder.Services.AddSingleton<Familiar.Server.Home.HomeAssistant>();
 
 // Households (BACKLOG item 46): messages between the people in one.
 builder.Services.AddSingleton<HouseholdStore>();
+builder.Services.AddSingleton<InvitationNotices>();
 builder.Services.AddHostedService<HouseholdDelivery>();
 
 // Speakers in rooms (docs/SPEAKERS.md).

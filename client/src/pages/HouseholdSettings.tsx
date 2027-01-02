@@ -1,6 +1,9 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { Link } from 'react-router';
+import { api } from '../api/client';
 import { householdApi } from '../api/household';
-import type { HouseholdDetailView, HouseholdInvitationView, HouseholdMemberView, HouseholdView } from '../protocol/generated';
+import { useAuth } from '../auth/AuthContext';
+import type { HomeAssistantView, HouseholdDetailView, HouseholdInvitationView, HouseholdMemberView, HouseholdView } from '../protocol/generated';
 
 /** Makes a change and shows how the household is after it, or why it couldn't be made. True if it was. */
 type Change = (change: () => Promise<HouseholdView>) => Promise<boolean>;
@@ -79,30 +82,92 @@ function Rename({ label, value, max, save }: { label: string; value: string; max
 }
 
 /**
- * Whose account the speakers in the rooms use. Only ever taken or given up as that account, because it
- * lets everyone in the household look after them.
+ * Whose account the speakers in the rooms use. An administrator's to set up, as it's an account on the
+ * server, and it gives everyone in the household a say over its speakers.
  */
 function HomeAccount({ household, change }: { household: HouseholdDetailView; change: Change }) {
+  const { account } = useAuth();
+  const admin = account?.role === 'admin';
   const home = household.members.find((m) => m.home);
-  if (home && !home.you) return null;
+  const [name, setName] = useState('Home');
+  const [existing, setExisting] = useState('');
+  const [connected, setConnected] = useState<string | null>(null);
+  const [homeAssistant, setHomeAssistant] = useState(true);
+  const asking = admin && !home;
+
+  useEffect(() => {
+    if (asking) void api<HomeAssistantView>('/api/home-assistant').then((v) => setConnected(v.connected ? v.urlHost ?? 'Home Assistant' : null)).catch(() => undefined);
+  }, [asking]);
+
+  if (home) {
+    return (
+      <div className="stack">
+        <h3>The home’s account</h3>
+        <p className="muted">
+          That’s {home.name}. The speakers in your rooms belong to it, and everyone in the household can add and look after them in <Link to="/settings/speakers">Speakers</Link>.
+          {admin && <> To sign in as it, give it a password in <Link to="/admin">Users</Link>.</>}
+        </p>
+        {admin && (
+          <button type="button" className="secondary" onClick={() => {
+            if (window.confirm(`Stop ${home.name} being the home’s account? It stays in the household and keeps its speakers, but nobody else can look after them.`)) void change(() => householdApi.setHome(null));
+          }}>Stop it being the home’s account</button>
+        )}
+      </div>
+    );
+  }
+
+  const about = 'The speakers in your rooms all talk as one account, and everyone in the household can look after them.';
+  if (!admin) return <div className="stack"><h3>The home’s account</h3><p className="muted">{about} An administrator who’s in the household can set it up here.</p></div>;
+
+  function create(event: FormEvent) {
+    event.preventDefault();
+    void change(() => householdApi.createHome(name, homeAssistant && connected !== null));
+  }
+
+  function choose(event: FormEvent) {
+    event.preventDefault();
+    const member = household.members.find((m) => m.accountId === existing);
+    if (member && window.confirm(`Make ${member.name} the home’s account? Everyone in the household can then look after its speakers.`)) void change(() => householdApi.setHome(member.accountId));
+  }
+
+  const others = household.members.filter((m) => !m.you);
   return (
     <div className="stack">
       <h3>The home’s account</h3>
-      <p className="muted">
-        {home
-          ? 'That’s this one. The speakers in your rooms belong to it, and everyone in the household can look after them in Settings, under Speakers.'
-          : 'The speakers in your rooms all talk as one account, and everyone in the household can look after them. Anyone in the room talks as it, so use one made for the home, not your own: sign in as that one and choose this.'}
-      </p>
-      <button type="button" className="secondary" onClick={() => void change(() => householdApi.beHome(!home))}>
-        {home ? 'Stop being the home’s account' : 'Make this the home’s account'}
-      </button>
+      <p className="muted">{about} Anyone in the room talks as it, so it’s one of its own, not yours.</p>
+      <form className="stack" onSubmit={create}>
+        <label>
+          What to call it
+          <input value={name} onChange={(e) => setName(e.target.value)} maxLength={NAME} required placeholder="Home" />
+        </label>
+        {connected && (
+          <label className="check">
+            <input type="checkbox" checked={homeAssistant} onChange={(e) => setHomeAssistant(e.target.checked)} />
+            <span>Let it use your Home Assistant connection <span className="muted">({connected})</span>. Anyone near a speaker can then use the devices you can.</span>
+          </label>
+        )}
+        <button type="submit">Set up the home’s account</button>
+      </form>
+      {others.length > 0 && (
+        <form className="stack" onSubmit={choose}>
+          <label>
+            Or use one that’s in the household already
+            <select value={existing} onChange={(e) => setExisting(e.target.value)} required>
+              <option value="">Choose…</option>
+              {others.map((m) => <option key={m.accountId} value={m.accountId}>{m.name}</option>)}
+            </select>
+          </label>
+          <button type="submit" className="secondary">Use this one</button>
+        </form>
+      )}
     </div>
   );
 }
 
 function Members({ household, change }: { household: HouseholdDetailView; change: Change }) {
   const [username, setUsername] = useState('');
-  const others = household.members.filter((m) => !m.you);
+  // Someone to name in the example: a person, not the speakers.
+  const other = household.members.find((m) => !m.you && !m.home);
 
   async function invite(event: FormEvent) {
     event.preventDefault();
@@ -115,7 +180,7 @@ function Members({ household, change }: { household: HouseholdDetailView; change
       ? last
         ? `Leave ${household.name}? You’re the only one in it, so it ends, and the family calendar with it. You keep the shopping list.`
         : `Leave ${household.name}? The family calendar and the shared shopping list stay with the others.`
-      : `Take ${member.name} out of ${household.name}?`;
+      : `Take ${member.name} out of ${household.name}?${member.home ? ' It’s the home’s account: its speakers keep working, but nobody else can look after them.' : ''}`;
     if (window.confirm(question)) void change(() => householdApi.remove(member.accountId));
   }
 
@@ -126,8 +191,8 @@ function Members({ household, change }: { household: HouseholdDetailView; change
         <Rename label="The household’s name" value={household.name} max={HOUSEHOLD_NAME} save={(name) => change(() => householdApi.rename(name))} />
       </div>
       <p className="muted">
-        {others.length > 0
-          ? `Say “tell ${others[0]!.name} dinner’s ready” and their familiar tells them, or their phone shows it.`
+        {other
+          ? `Say “tell ${other.name} dinner’s ready” and their familiar tells them, or their phone shows it.`
           : 'Ask someone to join, and you can send each other messages through your familiars.'}{' '}
         You can remind each other too (“remind everyone to put the bins out at eight”), and you share a family calendar
         (“put the school play on the family calendar, Friday at six”) and one shopping list.

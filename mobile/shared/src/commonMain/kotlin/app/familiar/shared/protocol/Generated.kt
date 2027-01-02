@@ -140,6 +140,15 @@ data class ConfirmRequest(
     val approve: Boolean,
 )
 
+/** A new account for the home. */
+@Serializable
+data class CreateHomeAccountRequest(
+    /** What the household calls it ("Home"). */
+    val name: String? = null,
+    /** It uses the Home Assistant connection of whoever's asking. */
+    val homeAssistant: Boolean = false,
+)
+
 @Serializable
 data class CreateHouseholdRequest(
     /** What the household's called. */
@@ -377,8 +386,11 @@ data class HouseholdDetailView(
 
 @Serializable
 data class HouseholdHomeRequest(
-    /** Whether the account asking is the home's, which its speakers belong to. */
-    val home: Boolean,
+    /**
+     * Who in the household is to be the home's account, which its speakers belong to; null for
+     * none.
+     */
+    val accountId: String? = null,
 )
 
 /** An invitation to join a household, as the person asked sees it. */
@@ -423,8 +435,8 @@ data class HouseholdMemberView(
     /** It's the person asking. */
     val you: Boolean,
     /**
-     * The person asking can take them out of it (themselves, or anyone if they've been in it
-     * longest).
+     * The person asking can take them out of it (themselves, or anyone if it's them who looks after
+     * it).
      */
     val canRemove: Boolean,
     /** Theirs is the home's account, which its speakers belong to. */

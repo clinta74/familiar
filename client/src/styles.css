@@ -155,6 +155,11 @@ button.secondary {
   border: 1px solid var(--border);
 }
 
+button.secondary:hover:not(:disabled) {
+  background: transparent;
+  border-color: var(--muted);
+}
+
 button.link {
   background: none;
   color: var(--muted);

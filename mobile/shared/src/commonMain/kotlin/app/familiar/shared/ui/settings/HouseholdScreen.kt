@@ -61,10 +61,18 @@ fun whyNot(problem: Throwable): String =
 
 /** What taking [member] out means, before it's done: leaving, ending it, or removing someone else. */
 fun removalQuestion(household: HouseholdDetailView, member: HouseholdMemberView): String = when {
+    !member.you && member.home == true ->
+        "It's the home's account: its speakers keep working, but nobody else can look after them."
     !member.you -> "They keep their own account. The family calendar and the shared shopping list stay with the household."
     household.members.size == 1 -> "You're the only one in it, so it ends, and the family calendar with it. You keep the shopping list."
     else -> "The family calendar and the shared shopping list stay with the others."
 }
+
+/** The line under someone's name: whether they're you, and whether the speakers are theirs. */
+fun memberAbout(member: HouseholdMemberView): String? = listOfNotNull(
+    "You".takeIf { member.you },
+    "The home's account: the speakers are its".takeIf { member.home == true },
+).joinToString(". ").ifEmpty { null }
 
 /**
  * The household: the people someone lives with, so their familiars can pass messages between them.
@@ -177,7 +185,8 @@ private fun Members(session: FamiliarSession, household: HouseholdDetailView, ch
     var renaming by remember { mutableStateOf(false) }
     var renamingMe by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf<HouseholdMemberView?>(null) }
-    val other = household.members.firstOrNull { !it.you }
+    // Someone to name in the example: a person, not the speakers.
+    val other = household.members.firstOrNull { !it.you && it.home != true }
 
     Card {
         ItemRow(household.name) { TextButton(enabled = !changes.busy, onClick = { renaming = true }) { Text("Rename") } }
@@ -192,7 +201,7 @@ private fun Members(session: FamiliarSession, household: HouseholdDetailView, ch
     Card("Who's in it") {
         household.members.forEachIndexed { index, member ->
             if (index > 0) Divider()
-            ItemRow(member.name, if (member.you) "You" else null) {
+            ItemRow(member.name, memberAbout(member)) {
                 if (member.you) TextButton(enabled = !changes.busy, onClick = { renamingMe = true }) { Text("Rename") }
                 if (member.canRemove) TextButton(enabled = !changes.busy, onClick = { removing = member }) { Text(if (member.you) "Leave" else "Remove") }
             }
@@ -204,6 +213,16 @@ private fun Members(session: FamiliarSession, household: HouseholdDetailView, ch
             }
         }
         changes.Problem(MEMBERS)
+    }
+
+    // Making an account is for an administrator in a browser, as Users is; a phone's sign-in can't.
+    if (household.members.none { it.home == true }) {
+        Card("The home's account") {
+            Muted(
+                "The speakers in your rooms all talk as one account, and everyone in the household can look after them. " +
+                    "An administrator who's in the household can set it up on the website, in Settings, under Household.",
+            )
+        }
     }
 
     Card("Ask someone to join") {

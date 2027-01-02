@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, Navigate, useLocation, useParams } from 'react-router';
 import { authApi, type Device } from '../api/auth';
+import { householdApi } from '../api/household';
 import { useAuth } from '../auth/AuthContext';
+import type { HouseholdInvitationView } from '../protocol/generated';
 import { FamiliarSettings } from './FamiliarSettings';
 import { CalendarSettings } from './CalendarSettings';
 import { ConnectionsSettings } from './ConnectionsSettings';
@@ -117,7 +119,7 @@ function AccountSettings() {
 /** One page of Settings: its address, its name and line in the list, and what it shows - or where it lives instead. */
 type Section = { id: string; title: string; about: string } & ({ render: () => ReactNode } | { to: string });
 
-/** The same pages, in the same order, as the app's Settings (mobile SettingsScreen's Route list), plus this browser's notifications and, so far only here, the household and the speakers. */
+/** The same pages, in the same order, as the app's Settings (mobile SettingsScreen's Route list), plus this browser's notifications. */
 const sections: Section[] = [
   { id: 'familiar', title: 'Your familiar', about: 'Its name, personality, voice, and where you live', render: () => <FamiliarSettings /> },
   { id: 'studio', title: 'Studio', about: 'How it looks', to: '/studio' },
@@ -139,6 +141,12 @@ export function SettingsPage() {
   const { account } = useAuth();
   const { section } = useParams();
   const { hash } = useLocation();
+  const [invited, setInvited] = useState<HouseholdInvitationView | null>(null);
+
+  // Who's asking, when someone is: as in the app, it's said in the list, not only on its page.
+  useEffect(() => {
+    if (!section) void householdApi.get().then((v) => setInvited(v.household ? null : v.invitations[0] ?? null)).catch(() => undefined);
+  }, [section]);
 
   // Old links to a part of the one long page (/settings#devices) go to its page.
   if (!section && hash && sections.some((s) => s.id === hash.slice(1))) return <Navigate to={`/settings/${hash.slice(1)}`} replace />;
@@ -167,7 +175,9 @@ export function SettingsPage() {
                     <Link to={'to' in s ? s.to : `/settings/${s.id}`}>
                       <span>
                         <strong>{s.title}</strong>
-                        <span className="muted small">{s.about}</span>
+                        {s.id === 'household' && invited
+                          ? <span className="small">{invited.invitedBy} has asked you to join {invited.household}</span>
+                          : <span className="muted small">{s.about}</span>}
                       </span>
                       <span className="chevron" aria-hidden="true">›</span>
                     </Link>

@@ -1,4 +1,8 @@
+using System.Security.Cryptography;
 using System.Text.RegularExpressions;
+using Familiar.Domain.Accounts;
+using Familiar.Domain.Familiars;
+using Familiar.Domain.Hooks;
 using Familiar.Domain.Households;
 using Familiar.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -9,7 +13,7 @@ namespace Familiar.Server.Households;
 /// <param name="Name">What the household calls them.</param>
 /// <param name="JoinedAt">When they joined.</param>
 /// <param name="You">It's the person asking.</param>
-/// <param name="CanRemove">The person asking can take them out of it (themselves, or anyone if they've been in it longest).</param>
+/// <param name="CanRemove">The person asking can take them out of it (themselves, or anyone if it's them who looks after it).</param>
 /// <param name="Home">Theirs is the home's account, which its speakers belong to.</param>
 public sealed record HouseholdMemberView(Guid AccountId, string Name, DateTimeOffset JoinedAt, bool You, bool CanRemove, bool? Home = null);
 
@@ -91,7 +95,7 @@ public sealed partial class HouseholdStore(IDbContextFactory<FamiliarDbContext> 
                 where i.HouseholdId == me.HouseholdId
                 orderby i.CreatedAt
                 select new HouseholdInvitedView(i.Id, a.Username, i.InvitedBy, i.CreatedAt)).ToListAsync(ct);
-            var longest = members[0].AccountId == accountId;
+            var longest = (await LeaderAsync(context, members, household.HomeAccountId, ct)).AccountId == accountId;
             detail = new HouseholdDetailView(
                 household.Id, household.Name,
                 [.. members.Select(m => new HouseholdMemberView(m.AccountId, m.Name, m.JoinedAt, m.AccountId == accountId, longest || m.AccountId == accountId, m.AccountId == household.HomeAccountId))],
@@ -128,28 +132,114 @@ public sealed partial class HouseholdStore(IDbContextFactory<FamiliarDbContext> 
     {
         var wanted = MemberName(name);
         await using var context = await db.CreateDbContextAsync(ct);
-        (await MemberAsync(context, accountId, ct)).Name = wanted;
+        var me = await MemberAsync(context, accountId, ct);
+        var before = me.Name;
+        me.Name = wanted;
         await SaveAsync(context, Taken(wanted), ct);
+
+        // What they'd put on the shared list and calendar said their old name, to them as well.
+        await context.ShoppingItems.Where(i => i.HouseholdId == me.HouseholdId && i.AddedBy == before)
+            .ExecuteUpdateAsync(i => i.SetProperty(x => x.AddedBy, wanted), ct);
+        await context.HouseholdEvents.Where(e => e.HouseholdId == me.HouseholdId && e.AddedByAccountId == accountId)
+            .ExecuteUpdateAsync(e => e.SetProperty(x => x.AddedBy, wanted), ct);
     }
 
     /// <summary>
-    /// Makes their own account the home's, or stops it being. Only ever their own: it lets everyone in
-    /// the household look after its speakers.
+    /// Makes the home's account: a new one, in the admin's household, that its speakers will belong
+    /// to. Nobody has its password until an admin sets one, under Users, to sign in as it.
     /// </summary>
-    public async Task BeHomeAsync(Guid accountId, bool home, CancellationToken ct)
+    /// <param name="accountId">The admin, who's in the household.</param>
+    /// <param name="name">What the household calls it, which its username is made from.</param>
+    /// <param name="homeAssistant">It uses the admin's Home Assistant connection too.</param>
+    /// <param name="hash">Hashes a password.</param>
+    /// <param name="ct">Cancels it.</param>
+    public async Task<Account> CreateHomeAsync(Guid accountId, string? name, bool homeAssistant, Func<Account, string, string> hash, CancellationToken ct)
+    {
+        var called = MemberName(name);
+        await using var context = await db.CreateDbContextAsync(ct);
+        var me = await MemberAsync(context, accountId, ct);
+        var household = await context.Households.FirstAsync(h => h.Id == me.HouseholdId, ct);
+        if (household.HomeAccountId is { } already && await context.HouseholdMembers.AnyAsync(m => m.AccountId == already && m.HouseholdId == household.Id, ct))
+        {
+            throw new HouseholdException("There's a home's account already.");
+        }
+
+        await RoomForOneAsync(context, household.Id, ct);
+        var now = clock.GetUtcNow();
+        var username = await UsernameForAsync(context, called, ct);
+
+        // Never written to: nothing is sent by email here, and it has to have one of its own.
+        var account = new Account { Username = username, Email = $"{username}@home.invalid", Role = AccountRole.User, CreatedAt = now };
+        account.PasswordHash = hash(account, RandomNumberGenerator.GetHexString(64));
+        context.Accounts.Add(account);
+        context.HouseholdMembers.Add(new HouseholdMember { AccountId = account.Id, HouseholdId = household.Id, Name = called, JoinedAt = now });
+
+        // It lives where the admin does, and can look up what they let theirs look up.
+        var theirs = await context.FamiliarProfiles.AsNoTracking().FirstOrDefaultAsync(p => p.AccountId == accountId, ct);
+        context.FamiliarProfiles.Add(new FamiliarProfile
+        {
+            AccountId = account.Id,
+            LookUps = theirs?.LookUps ?? false,
+            HomePlace = theirs?.HomePlace,
+            HomeLatitude = theirs?.HomeLatitude,
+            HomeLongitude = theirs?.HomeLongitude,
+            HomeCountryCode = theirs?.HomeCountryCode,
+            HomeRegion = theirs?.HomeRegion,
+            CreatedAt = now,
+            UpdatedAt = now,
+        });
+        if (homeAssistant && await context.HomeAssistantLinks.AsNoTracking().FirstOrDefaultAsync(h => h.AccountId == accountId, ct) is { } link)
+        {
+            context.HomeAssistantLinks.Add(new HomeAssistantLink
+            {
+                AccountId = account.Id,
+                ProtectedUrl = link.ProtectedUrl,
+                ProtectedToken = link.ProtectedToken,
+                DevicesJson = link.DevicesJson,
+                CreatedAt = now,
+                RefreshedAt = link.RefreshedAt,
+            });
+        }
+
+        household.HomeAccountId = account.Id;
+        await SaveAsync(context, Taken(called), ct);
+        return account;
+    }
+
+    /// <summary>
+    /// Makes one that's in the household already the home's, or has it have none. An admin's to do: it
+    /// lets everyone in the household look after that account's speakers.
+    /// </summary>
+    public async Task SetHomeAsync(Guid accountId, Guid? homeId, CancellationToken ct)
     {
         await using var context = await db.CreateDbContextAsync(ct);
         var me = await MemberAsync(context, accountId, ct);
-        if (await context.Households
-            .Where(h => h.Id == me.HouseholdId && (h.HomeAccountId == null || h.HomeAccountId == accountId
-                || !context.HouseholdMembers.Any(m => m.AccountId == h.HomeAccountId && m.HouseholdId == h.Id)))
-            .ExecuteUpdateAsync(h => h.SetProperty(x => x.HomeAccountId, home ? accountId : null), ct) == 0)
+        if (homeId is { } id && !await context.HouseholdMembers.AnyAsync(m => m.AccountId == id && m.HouseholdId == me.HouseholdId, ct))
         {
-            throw new HouseholdException("Someone else's is the home's account. They'd have to give that up first.");
+            throw new HouseholdException("They're not in this household.");
+        }
+
+        await context.Households.Where(h => h.Id == me.HouseholdId).ExecuteUpdateAsync(h => h.SetProperty(x => x.HomeAccountId, homeId), ct);
+    }
+
+    /// <summary>"Household Computer" is household_computer, or household_computer_2 if that's taken.</summary>
+    private static async Task<string> UsernameForAsync(FamiliarDbContext context, string name, CancellationToken ct)
+    {
+        const int Longest = 21;
+        var plain = string.Concat(name.ToLowerInvariant().Select(c => char.IsAsciiLetterOrDigit(c) ? c : c is ' ' or '-' ? '_' : '\0').Where(c => c != '\0')).Trim('_');
+        plain = plain.Length < 3 ? "home_account" : plain[..Math.Min(plain.Length, Longest)];
+        for (var n = 1; ; n++)
+        {
+            var username = n == 1 ? plain : $"{plain}_{n}";
+            if (!await context.Accounts.AnyAsync(a => a.Username == username || a.Email == username + "@home.invalid", ct))
+            {
+                return username;
+            }
         }
     }
 
-    public async Task InviteAsync(Guid accountId, string? username, CancellationToken ct)
+    /// <summary>Asks someone in. What to tell them, and who they are.</summary>
+    public async Task<(Guid AccountId, HouseholdInvitationView Invitation)> InviteAsync(Guid accountId, string? username, CancellationToken ct)
     {
         var wanted = username?.Trim() ?? "";
         await using var context = await db.CreateDbContextAsync(ct);
@@ -164,21 +254,63 @@ public sealed partial class HouseholdStore(IDbContextFactory<FamiliarDbContext> 
             throw new HouseholdException(member.HouseholdId == me.HouseholdId ? "They're in this household already." : "They're in another household. They'd have to leave it first.");
         }
 
-        var size = await context.HouseholdMembers.CountAsync(m => m.HouseholdId == me.HouseholdId, ct)
-            + await context.HouseholdInvitations.CountAsync(i => i.HouseholdId == me.HouseholdId, ct);
-        if (size >= Household.MaxMembers)
-        {
-            throw new HouseholdException($"A household can have {Household.MaxMembers} people.");
-        }
-
-        context.HouseholdInvitations.Add(new HouseholdInvitation
+        await RoomForOneAsync(context, me.HouseholdId, ct);
+        var invitation = new HouseholdInvitation
         {
             HouseholdId = me.HouseholdId,
             AccountId = account.Id,
             InvitedBy = me.Name,
             CreatedAt = clock.GetUtcNow(),
-        });
+        };
+        context.HouseholdInvitations.Add(invitation);
         await SaveAsync(context, "They've been asked already.", ct);
+        var household = await context.Households.Where(h => h.Id == me.HouseholdId).Select(h => h.Name).FirstAsync(ct);
+        return (account.Id, new HouseholdInvitationView(invitation.Id, household, me.Name, invitation.CreatedAt));
+    }
+
+    private static async Task RoomForOneAsync(FamiliarDbContext context, Guid householdId, CancellationToken ct)
+    {
+        if (await context.HouseholdMembers.CountAsync(m => m.HouseholdId == householdId, ct)
+            + await context.HouseholdInvitations.CountAsync(i => i.HouseholdId == householdId, ct) >= Household.MaxMembers)
+        {
+            throw new HouseholdException($"A household can have {Household.MaxMembers} people.");
+        }
+    }
+
+    /// <summary>Whether it's still there to be told of: not taken back, or answered, since.</summary>
+    public async Task<bool> IsWaitingAsync(Guid invitationId, CancellationToken ct)
+    {
+        await using var context = await db.CreateDbContextAsync(ct);
+        return await context.HouseholdInvitations.AnyAsync(i => i.Id == invitationId, ct);
+    }
+
+    /// <summary>They've heard of it.</summary>
+    public async Task InvitationHeardAsync(Guid invitationId, CancellationToken ct)
+    {
+        DateTimeOffset? now = clock.GetUtcNow();
+        await using var context = await db.CreateDbContextAsync(ct);
+        await context.HouseholdInvitations.Where(i => i.Id == invitationId).ExecuteUpdateAsync(i => i.SetProperty(x => x.NotifiedAt, x => x.NotifiedAt ?? now), ct);
+    }
+
+    /// <summary>The invitations to show as notifications, as <see cref="ToNotifyAsync"/> does messages, until they're answered.</summary>
+    public async Task<IReadOnlyList<HouseholdInvitationView>> InvitationsToNotifyAsync(Guid accountId, TimeSpan recent, CancellationToken ct)
+    {
+        var now = clock.GetUtcNow();
+        var since = now - recent;
+        await using var context = await db.CreateDbContextAsync(ct);
+        var found = await (
+            from i in context.HouseholdInvitations
+            join h in context.Households on i.HouseholdId equals h.Id
+            where i.AccountId == accountId && (i.NotifiedAt == null || i.CreatedAt >= since)
+            orderby i.CreatedAt
+            select new { Invitation = i, h.Name }).ToListAsync(ct);
+        foreach (var each in found)
+        {
+            each.Invitation.NotifiedAt ??= now;
+        }
+
+        await context.SaveChangesAsync(ct);
+        return [.. found.Select(f => new HouseholdInvitationView(f.Invitation.Id, f.Name, f.Invitation.InvitedBy, f.Invitation.CreatedAt))];
     }
 
     /// <summary>The person asked says yes.</summary>
@@ -219,9 +351,11 @@ public sealed partial class HouseholdStore(IDbContextFactory<FamiliarDbContext> 
             return false;
         }
 
-        if (memberId != accountId && members[0].AccountId != accountId)
+        var home = await context.Households.Where(h => h.Id == me.HouseholdId).Select(h => h.HomeAccountId).FirstAsync(ct);
+        var leader = await LeaderAsync(context, members, home, ct);
+        if (memberId != accountId && leader.AccountId != accountId)
         {
-            throw new HouseholdException($"Only {members[0].Name}, who's been in it longest, can do that.");
+            throw new HouseholdException($"Only {leader.Name}, who's been in it longest, can do that.");
         }
 
         // The last to leave ends it, and keeps the shopping list: there's nobody else for it to belong to.
@@ -409,6 +543,17 @@ public sealed partial class HouseholdStore(IDbContextFactory<FamiliarDbContext> 
 
     private static IQueryable<HouseholdMember> MembersOf(FamiliarDbContext context, Guid householdId) =>
         context.HouseholdMembers.AsNoTracking().Where(m => m.HouseholdId == householdId).OrderBy(m => m.JoinedAt).ThenBy(m => m.AccountId);
+
+    /// <summary>
+    /// Who can take the others out: whoever's been in it longest, of those who can sign in and aren't
+    /// the home's account.
+    /// </summary>
+    private static async Task<HouseholdMember> LeaderAsync(FamiliarDbContext context, IReadOnlyList<HouseholdMember> members, Guid? home, CancellationToken ct)
+    {
+        var ids = members.Select(m => m.AccountId).ToList();
+        var disabled = await context.Accounts.Where(a => ids.Contains(a.Id) && a.IsDisabled).Select(a => a.Id).ToListAsync(ct);
+        return members.OrderBy(m => disabled.Contains(m.AccountId)).ThenBy(m => m.AccountId == home).First();
+    }
 
     private static async Task<IReadOnlyList<HouseholdMember>> RecipientsAsync(FamiliarDbContext context, Guid accountId, CancellationToken ct) =>
         await context.HouseholdMembers.AsNoTracking()

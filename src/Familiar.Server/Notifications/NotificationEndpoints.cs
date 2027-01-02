@@ -156,7 +156,10 @@ public static class NotificationEndpoints
         var messages = (await households.ToNotifyAsync(accountId, RecentWindow, ct))
             .Select(m => new NotificationView(m.Id, Conversation.NotifyKinds.Announcement, $"{name}: from {m.From}", m.Text, m.SentAt));
 
-        return [.. jobs.Concat(announcements.For(accountId)).Concat(messages).OrderBy(n => n.At)];
+        var invitations = (await households.InvitationsToNotifyAsync(accountId, RecentWindow, ct))
+            .Select(i => new NotificationView(i.Id, Conversation.NotifyKinds.Announcement, Households.InvitationNotices.Title(i), Households.InvitationNotices.Body, i.CreatedAt));
+
+        return [.. jobs.Concat(announcements.For(accountId)).Concat(messages).Concat(invitations).OrderBy(n => n.At)];
     }
 
     private static string? Truncate(string? value, int max) => value is null || value.Length <= max ? value : null;

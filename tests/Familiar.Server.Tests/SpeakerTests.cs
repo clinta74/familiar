@@ -226,10 +226,11 @@ public sealed class SpeakerTests(PostgresFixture postgres)
         (await sam.PostAsJsonAsync($"/api/household/invitations/{invitation}/accept", new HouseholdNameRequest("Sam"))).EnsureSuccessStatusCode();
         await AddAsync(app, home, "Kitchen", "Kitchen");
 
-        // Until the home's account takes the job, its speakers are its own.
+        // Until an administrator gives it the job, its speakers are its own.
         Assert.Empty((await ViewAsync(sam)).Speakers);
-        (await home.PutAsJsonAsync("/api/household/home", new HouseholdHomeRequest(true))).EnsureSuccessStatusCode();
-        await RefusedAsync("home's account", sam.PutAsJsonAsync("/api/household/home", new HouseholdHomeRequest(true)));
+        var homeId = (await (await home.GetAsync("/api/household")).ReadAsync<HouseholdView>()).Household!.Members.Single(m => m.You).AccountId;
+        Assert.Equal(HttpStatusCode.Forbidden, (await sam.PutAsJsonAsync("/api/household/home", new HouseholdHomeRequest(homeId))).StatusCode);
+        (await home.PutAsJsonAsync("/api/household/home", new HouseholdHomeRequest(homeId))).EnsureSuccessStatusCode();
 
         var view = await ViewAsync(sam);
         Assert.Equal("House", view.HomeAccount);
@@ -246,7 +247,6 @@ public sealed class SpeakerTests(PostgresFixture postgres)
         Assert.Equal(HttpStatusCode.NotFound, (await stranger.PutAsJsonAsync($"/api/speakers/{kitchen.Id}", new SpeakerRequest("Mine", null))).StatusCode);
 
         // Out of the household, it's the home's no more.
-        var homeId = (await (await home.GetAsync("/api/household")).ReadAsync<HouseholdView>()).Household!.Members.Single(m => m.You).AccountId;
         (await home.DeleteAsync($"/api/household/members/{homeId}")).EnsureSuccessStatusCode();
         Assert.Empty((await ViewAsync(sam)).Speakers);
         Assert.Equal(2, (await ViewAsync(home)).Speakers.Count);
