@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "familiar-speaker"
-version = "0.3.0"
+version = "0.3.1"
 description = "Talk to a Familiar from a room: a Raspberry Pi with a microphone and a speaker."
 requires-python = ">=3.11"
 # Only on the device: the tests need neither. Both run on the Pi itself; nothing goes to a cloud.

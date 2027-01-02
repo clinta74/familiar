@@ -86,16 +86,22 @@ listening meanwhile. Each time, say how far away they were and what was on, so t
 
 Keep some people's clips, or some days', out of the training, or there's nothing fair left to test with.
 
-The first real voice, at a desk with a headset, counting only clips with the whole phrase in them:
+The first real voice, saying each phrase 17 times to the speaker's own microphone with a furnace blower on: normally,
+quickly, slowly, quietly, from across the room, facing away. Then 8 things like them, and 7 hours of other people's talk
+(the 1.6 above, and the dinner parties kept out of the training):
 
-| | Woke for | Woke for 8 near misses |
-|---|---|---|
-| Hey Familiar | 1 of 7 | 0 |
-| Okay Computer, ours | 6 of 6 | 1 or 2 |
-| Okay Computer, the one that comes with the speaker | 5 of 6 | 2 or 3 |
+| | Cutoff | Woke for, of 17 | For 8 near misses | By mistake, in 7 hours |
+|---|---|---|---|---|
+| Hey Familiar | 0.99 | 7 | 0 | 0 |
+| Hey Familiar, as it comes with the speaker | 0.95 | 11 | 0 | 2 |
+| Okay Computer that comes with the speaker | 0.97 | 16 | 1 | 3 |
+| Okay Computer, ours | 0.99 | 16 | 2 | 3 |
 
-Hey Familiar isn't good enough yet. It misses lower voices and slow ones, its own made-up ones too: it woke for 18 of 100
-of those, and 52 of the same 100 pitched up by a fifth. It needs training with more of both.
+So Hey Familiar's cutoff is 0.95. It was chosen with these same clips, so expect a little worse of it. It still misses lower
+voices and slow ones, its own made-up ones too: at 0.99 it woke for 18 of 100 of those, and for 52 of the same 100 pitched
+up by a fifth. It needs training with more of both.
+
+A PC's headset did worse (Hey Familiar 1 of 7 at 0.99, 3 at 0.95): something on the PC cleans the sound up. Trust the speaker's own.
 
 ## How far to trust it
 
