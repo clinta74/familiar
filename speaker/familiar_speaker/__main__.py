@@ -58,7 +58,7 @@ def run(folder: Path) -> None:
     settings = _settings(folder)
     api = FamiliarApi(settings.url, config.load_token(folder), config.time_zone(), settings.ca_file)
     player = audio.Player(lambda: audio.Aplay(settings.speaker))
-    session = Session(api, MicroWakeWord(settings.wake_word), Silero(), player,
+    session = Session(api, MicroWakeWord(settings.wake_words), Silero(), player,
                       sounds=settings.sounds, follow_up=settings.follow_up)
     player.on_idle = session.on_player_idle
 

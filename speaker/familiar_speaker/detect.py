@@ -2,6 +2,7 @@
 
 import enum
 from collections import deque
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
@@ -19,7 +20,7 @@ class SpeechModel(Protocol):
 
 
 class WakeModel(Protocol):
-    def heard(self, frame: bytes) -> bool: ...
+    def heard(self, frame: bytes) -> str | None: ...
 
 
 class Heard(enum.Enum):
@@ -115,32 +116,65 @@ class Silero:
         self._model.reset()
 
 
+class Once:
+    """
+    A wake word said once is heard for a third of a second or so, in frame after frame. This gives it
+    the first time only, until there's been a second without it.
+    """
+
+    _QUIET_FRAMES = 1000 // FRAME_MS
+
+    def __init__(self):
+        self._frame = 0
+        self._last: dict[str, int] = {}
+
+    def new(self, phrases: set[str]) -> str | None:
+        """What was heard in this frame, if it's newly said. Called for every frame."""
+        self._frame += 1
+        new = [p for p in sorted(phrases) if self._frame - self._last.get(p, -self._QUIET_FRAMES) > self._QUIET_FRAMES]
+        self._last.update(dict.fromkeys(phrases, self._frame))
+        return new[0] if new else None
+
+
 class MicroWakeWord:
-    """microWakeWord, as on the Voice PE: small enough to listen all day on a Pi."""
+    """
+    microWakeWord, as on the Voice PE: small enough to listen all day on a Pi. Each phrase is a model
+    of its own, and they share the work of turning sound into what the models take.
+    """
 
     # It takes 10 ms of audio at a time.
     _CHUNK = SAMPLE_RATE // 100 * 2
 
-    def __init__(self, name: str):
+    def __init__(self, names: Sequence[str]):
         from pymicro_wakeword import MicroWakeWord as Detector
-        from pymicro_wakeword import MicroWakeWordFeatures, Model
+        from pymicro_wakeword import MicroWakeWordFeatures
 
-        if name.endswith(".json"):
-            self._detector = Detector.from_config(Path(name))
-        else:
-            try:
-                self._detector = Detector.from_builtin(Model(name))
-            except ValueError:
-                raise SystemExit(f"No wake word called {name}. There's: {', '.join(m.value for m in Model)}.") from None
+        self._detectors = [Detector.from_config(wake_word_file(name)) for name in names]
         self._features = MicroWakeWordFeatures()
         self._left = b""
+        self._once = Once()
 
-    def heard(self, frame: bytes) -> bool:
+    def heard(self, frame: bytes) -> str | None:
+        """The phrase, once each time it's said."""
         audio = self._left + frame
         end = len(audio) - len(audio) % self._CHUNK
         self._left = audio[end:]
-        found = False
+        found: set[str] = set()
         for at in range(0, end, self._CHUNK):
             for features in self._features.process_streaming(audio[at:at + self._CHUNK]):
-                found |= bool(self._detector.process_streaming(features))
-        return found
+                found |= {d.wake_word for d in self._detectors if d.process_streaming(features)}
+        return self._once.new(found)
+
+
+def wake_word_file(name: str) -> Path:
+    """A wake word's .json: one of ours, one of pymicro-wakeword's, or a path to any other."""
+    if name.endswith(".json"):
+        return Path(name).expanduser()
+    import pymicro_wakeword
+
+    folders = (Path(__file__).parent / "wake_words", Path(pymicro_wakeword.__file__).parent / "models")
+    for folder in folders:
+        if (file := folder / f"{name}.json").exists():
+            return file
+    known = sorted({file.stem for folder in folders for file in folder.glob("*.json")})
+    raise SystemExit(f"No wake word called {name}. There's: {', '.join(known)}.")

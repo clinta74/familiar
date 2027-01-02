@@ -121,7 +121,7 @@ In `~/.config/familiar-speaker/config.toml`; restart the service after a change.
 | Setting | |
 |---|---|
 | `microphone`, `speaker` | ALSA device names |
-| `wake_word` | `hey_jarvis`, `okay_nabu`, `hey_mycroft` or `alexa`, or the path of a microWakeWord model's `.json` |
+| `wake_word` | `okay_computer`, `hey_jarvis`, `okay_nabu`, `hey_mycroft` or `alexa`, or the path of a microWakeWord model's `.json`. For several at once, a list: `["okay_computer", "hey_jarvis"]` |
 | `sounds` | The little tones when it starts listening or didn't catch something. Timers chime regardless |
 | `follow_up` | Listen for the answer when it asks something |
 | `ca_file` | The server's certificate authority, if the Pi doesn't already trust it |

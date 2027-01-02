@@ -21,9 +21,9 @@ class Config:
     microphone: str = "default"
     speaker: str = "default"
 
-    # One of pymicro-wakeword's own (hey_jarvis, okay_nabu, hey_mycroft, alexa), or the path of a
-    # microWakeWord model's .json for one of our own.
-    wake_word: str = "hey_jarvis"
+    # One, or a list to answer to any of them: ours (okay_computer), pymicro-wakeword's (hey_jarvis,
+    # okay_nabu, hey_mycroft, alexa), or the path of any microWakeWord model's .json.
+    wake_word: str | list[str] = "hey_jarvis"
 
     # Little tones: I'm listening, I didn't catch that.
     sounds: bool = True
@@ -33,6 +33,10 @@ class Config:
 
     # Only when the server's certificate isn't one the Pi already trusts.
     ca_file: str = ""
+
+    @property
+    def wake_words(self) -> list[str]:
+        return [self.wake_word] if isinstance(self.wake_word, str) else self.wake_word
 
 
 def load(folder: Path) -> Config:
@@ -46,7 +50,7 @@ def load(folder: Path) -> Config:
 
 def save(folder: Path, config: Config) -> None:
     folder.mkdir(parents=True, exist_ok=True)
-    # A JSON string or boolean is also a TOML one.
+    # A JSON string, boolean or list of strings is also a TOML one.
     lines = [f"{f.name} = {json.dumps(getattr(config, f.name))}" for f in fields(Config)]
     (folder / "config.toml").write_text("\n".join(lines) + "\n", encoding="utf-8")
 

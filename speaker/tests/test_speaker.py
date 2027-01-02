@@ -11,7 +11,7 @@ from pathlib import Path
 from familiar_speaker import audio, config
 from familiar_speaker.api import ApiError, Event, FamiliarApi, parse_events
 from familiar_speaker.audio import PLAY_BYTES_PER_SECOND, Clip, Player
-from familiar_speaker.detect import FRAME_BYTES, FRAME_MS, Heard, SpeechDetector
+from familiar_speaker.detect import FRAME_BYTES, FRAME_MS, Heard, Once, SpeechDetector
 from familiar_speaker.session import ANSWER_SECONDS, LISTEN_SECONDS, Session, State
 
 QUIET = bytes(FRAME_BYTES)
@@ -35,7 +35,7 @@ class FakeModel:
         return 0.9 if frame == SPEECH else 0.05
 
     def heard(self, frame):
-        return frame == WAKE
+        return "Hey Test" if frame == WAKE else None
 
     def reset(self):
         pass
@@ -111,6 +111,23 @@ class SpeechDetectorTests(unittest.TestCase):
 
     def test_someone_who_never_stops_is_cut_off_at_the_limit(self):
         self.assertIn(Heard.ENDED, self.feed(SpeechDetector(), SPEECH, 31_000))
+
+
+class OnceTests(unittest.TestCase):
+    def test_a_phrase_held_for_many_frames_is_one_wake_up(self):
+        once = Once()
+        quiet = [set()] * 40
+        said = [{"Hey Jarvis"}] * 10
+        flicker = [{"Hey Jarvis"}, set(), {"Hey Jarvis"}, set(), set(), {"Hey Jarvis"}]
+        heard = [once.new(frame) for frame in [*quiet, *said, *quiet, *flicker, *quiet, *said]]
+        self.assertEqual(3, sum(phrase is not None for phrase in heard))
+        self.assertEqual("Hey Jarvis", heard[40])
+
+    def test_it_counts_from_the_first_frame_and_each_phrase_by_itself(self):
+        once = Once()
+        self.assertEqual("Hey Jarvis", once.new({"Hey Jarvis"}))
+        self.assertEqual("Okay Computer", once.new({"Hey Jarvis", "Okay Computer"}))
+        self.assertIsNone(once.new({"Okay Computer"}))
 
 
 class PlayerTests(unittest.TestCase):
@@ -400,6 +417,13 @@ class ConfigTests(unittest.TestCase):
             config.save_token(path, "fam_u")
             self.assertEqual(wanted, config.load(path))
             self.assertEqual("fam_u", config.load_token(path))
+
+    def test_it_can_answer_to_several_wake_words(self):
+        with tempfile.TemporaryDirectory() as folder:
+            wanted = config.Config("https://familiar.test", wake_word=["okay_computer", "hey_jarvis"])
+            config.save(Path(folder), wanted)
+            self.assertEqual(["okay_computer", "hey_jarvis"], config.load(Path(folder)).wake_words)
+        self.assertEqual(["hey_jarvis"], config.Config("https://familiar.test").wake_words)
 
     def test_a_misspelt_setting_is_said(self):
         with tempfile.TemporaryDirectory() as folder:

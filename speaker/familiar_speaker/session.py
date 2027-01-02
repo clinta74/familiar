@@ -86,8 +86,8 @@ class Session:
     # The microphone's thread
 
     def on_frame(self, frame: bytes) -> None:
-        if self._wake.heard(frame):
-            self.woken()
+        if phrase := self._wake.heard(frame):
+            self.woken(phrase)
             return
         with self._lock:
             if self.state is State.ANSWERING and self._clock() > self._deadline and not self._player.busy:
@@ -106,11 +106,11 @@ class Session:
                 log.info("Nothing said")
                 self._sleep()
 
-    def woken(self) -> None:
+    def woken(self, phrase: str) -> None:
         """The wake word: whatever it was doing, it stops and listens."""
         with self._lock:
             heard = self._player.stop()
-            log.info("Woken")
+            log.info("Woken by %s", phrase)
             if heard:
                 self._cut.append(heard[0])
             if self.state is State.ANSWERING:
