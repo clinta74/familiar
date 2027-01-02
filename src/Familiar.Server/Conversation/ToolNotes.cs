@@ -39,8 +39,11 @@ public static class ToolNotes
     /// <summary>One reply's most, all its tools together.</summary>
     public const int MaxPerReply = 1600;
 
-    /// <summary>Tools whose results aren't kept, whatever their risk: a contact's details.</summary>
-    public static readonly IReadOnlySet<string> NotKept = new HashSet<string>(StringComparer.Ordinal) { "contact_details" };
+    /// <summary>
+    /// Tools whose results aren't kept, whatever their risk: a contact's details, and how the house was,
+    /// which changes by the minute and was answered from rather than looked at again.
+    /// </summary>
+    public static readonly IReadOnlySet<string> NotKept = new HashSet<string>(StringComparer.Ordinal) { "contact_details", "home" };
 
     /// <summary>
     /// The familiar's own tools that read the user's own things: their results aren't outside text.

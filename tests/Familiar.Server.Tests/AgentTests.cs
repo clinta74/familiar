@@ -290,7 +290,10 @@ public sealed class TurnRunnerTests
     [InlineData("I've turned on the kitchen light.", true)]
     [InlineData("I’ll remind you at six.", true)]
     [InlineData("I have just changed it to green.", true)]
+    [InlineData("I checked again, but I still don't see any fans.", true)]
+    [InlineData("I've checked the system and there aren't any.", true)]
     [InlineData("I can't change the colour of that lamp.", false)]
+    [InlineData("Have you checked the garage?", false)]
     [InlineData("You've turned it on already, I think.", false)]
     [InlineData("I'm so glad you're awake!", false)]
     public void A_reply_that_says_it_did_something_is_spotted(string reply, bool claims) =>

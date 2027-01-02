@@ -477,8 +477,11 @@ public sealed class ConversationTurns(
                     new ToolContext(accountId, replyId, request.Zone, now, profile.LookUps, profile.HomePlace, request.From, home, Asked: userMessage.Content), ct),
                 (int)(budget * llmOptions.ToolShare * charsPerToken),
                 ct);
+            // The devices it's about, if it is: after the tools, which bring the list up to date.
+            var aboutHome = userMessage is null ? null
+                : await scope.ServiceProvider.GetRequiredService<Home.HomeAssistant>().NoteAsync(accountId, userMessage.Content, ct);
             var context = new PromptContext(
-                profile, username, history, userMessage?.Content ?? "", now, request.Zone, situation.Notes, situation.Memories,
+                profile, username, history, userMessage?.Content ?? "", now, request.Zone, aboutHome is null ? situation.Notes : [.. situation.Notes, aboutHome], situation.Memories,
                 Familiars.AppearanceView.Parse(profile.Appearance).Look(), profile.HomePlace, image, toolNotes, pictureReadings);
 
             // Leaner by stages when it won't fit (Stages): the older replies' tool notes, fewer memories, newest kept.

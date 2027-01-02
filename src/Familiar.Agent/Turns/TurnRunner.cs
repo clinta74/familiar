@@ -285,14 +285,14 @@ public sealed partial class TurnRunner(ILlmClient llm)
 
     /// <summary>
     /// Whether a reply says the familiar is doing, or has done, something only a tool could: "I've
-    /// turned on", "I'm setting", "I'll remind you". Not "I can't", nor what the user did.
+    /// turned on", "I'm setting", "I checked again". Not "I can't", nor what the user did.
     /// </summary>
     public static bool ClaimsToAct(string reply) => Claim().IsMatch(reply);
 
     [GeneratedRegex(
-        @"\bI(?:'ve|’ve| have|'m|’m| am|'ll|’ll| will)\s+(?:just\s+|now\s+|gone\s+and\s+|also\s+)?" +
+        @"\bI\s+(?:just\s+|already\s+)?checked\b|\bI(?:'ve|’ve| have|'m|’m| am|'ll|’ll| will)\s+(?:just\s+|now\s+|gone\s+and\s+|also\s+)?" +
         @"(?:turn|switch|set|chang|dim|brighten|light|lock|unlock|open|clos|shut|start|stop|paus|play|resum|" +
-        @"add|creat|put|schedul|remind|cancel|delet|remov|send|text|call|book|mov|adjust|rais|lower|boil)",
+        @"add|creat|put|schedul|remind|cancel|delet|remov|send|text|call|book|mov|adjust|rais|lower|boil|check|refresh)",
         RegexOptions.IgnoreCase)]
     private static partial Regex Claim();
 }

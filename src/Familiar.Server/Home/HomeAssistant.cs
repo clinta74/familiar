@@ -95,7 +95,7 @@ public sealed partial class HomeAssistant(
     }
 
     /// <summary>The account's Home Assistant, its device list no older than <paramref name="maxAge"/> if it answers promptly.</summary>
-    public async Task<HomeAssistantLink?> LinkAsync(Guid accountId, TimeSpan maxAge, CancellationToken ct)
+    public async Task<HomeAssistantLink?> LinkAsync(Guid accountId, TimeSpan maxAge, CancellationToken ct, TimeSpan? patience = null)
     {
         if (await LinkAsync(accountId, ct) is not { } link)
         {
@@ -121,7 +121,7 @@ public sealed partial class HomeAssistant(
 
         if (!refresh.IsCompleted)
         {
-            await Task.WhenAny(refresh, Task.Delay(RefreshPatience, ct));
+            await Task.WhenAny(refresh, Task.Delay(patience ?? RefreshPatience, ct));
             ct.ThrowIfCancellationRequested();
         }
 
@@ -173,6 +173,10 @@ public sealed partial class HomeAssistant(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Couldn't refresh the devices from Home Assistant")]
     private partial void LogRefreshFailed(Exception exception);
+
+    /// <summary>What to tell the model of the devices a message is about (<see cref="HomeMentions"/>); null if none.</summary>
+    public async Task<string?> NoteAsync(Guid accountId, string said, CancellationToken ct) =>
+        await LinkAsync(accountId, ct) is { } link ? HomeMentions.Note(said, DevicesOf(link)) : null;
 
     /// <summary>The <c>home</c> tool, for an account that's connected Home Assistant, and <c>set_lights</c> if it has any.</summary>
     public async Task<IReadOnlyList<ITool>> ToolsForAsync(Guid accountId, CancellationToken ct) =>

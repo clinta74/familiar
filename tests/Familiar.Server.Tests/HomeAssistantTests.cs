@@ -256,6 +256,28 @@ public sealed partial class HomeAssistantTests(PostgresFixture postgres)
         Assert.Contains("Garden: Weather Station Reading 60. ", HomeTool.Rooms(devices.Skip(59), HomeTool.MaxListed), StringComparison.Ordinal);
     }
 
+    private static readonly HomeDevice[] Fans =
+    [
+        .. Lamps, new("fan.sam", "Sam's Fan", "Master Bedroom"), new("sensor.sam", "Sam's Fan Temperature", "Master Bedroom"),
+        new("fan.living", "Living Room Fan", "Living Room"), new("sensor.out", "Weather Station Temperature", "Outside"),
+    ];
+
+    [Theory]
+    [InlineData("what is the status of the fans", "Sam's Fan, Living Room Fan")]
+    [InlineData("how fast is Sam’s fan going?", "Sam's Fan")]
+    [InlineData("are there any fans in the master bedroom", "Sam's Fan")]
+    [InlineData("set the tall lamp to blue", "Tall Lamp")]
+    [InlineData("what does the weather station say the temperature is", "Weather Station Temperature")]
+    [InlineData("what's the temperature tomorrow", null)]
+    [InlineData("my family is coming back on Friday", null)]
+    [InlineData("tell me a joke", null)]
+    public void The_devices_a_message_is_about_are_named_beside_it(string said, string? expected)
+    {
+        var about = HomeMentions.In(said, Fans);
+        Assert.Equal(expected, about.Count == 0 ? null : string.Join(", ", about.Select(d => d.Name)));
+        Assert.Equal(expected is null, HomeMentions.Note(said, Fans) is null);
+    }
+
     /// <summary>A device added in Home Assistant is found without anyone pressing Refresh in Settings.</summary>
     [Fact]
     public async Task A_device_added_later_is_found()
@@ -273,7 +295,9 @@ public sealed partial class HomeAssistantTests(PostgresFixture postgres)
             .ThenCall("home", """{"what": "check", "command": "check the status of all fans"}""").ThenSay("[relaxed:0.5] Still on.")
             .ThenSay("[relaxed:0.5] Hello.")
             .ThenSay("[relaxed:0.5] Hello again.")
-            .ThenCall("home", """{"what": "do", "command": "set Sam’s fan to speed 3"}""").ThenSay("[relaxed:0.5] Trying.");
+            .ThenCall("home", """{"what": "do", "command": "set Sam’s fan to speed 3"}""").ThenSay("[relaxed:0.5] Trying.")
+            .ThenCall("home", """{"what": "do", "command": "refresh the devices"}""").ThenSay("[relaxed:0.5] Found Sam's fan.")
+            .ThenCall("home", """{"what": "check", "command": "refresh"}""").ThenSay("[sad:0.5] It didn't answer.");
         var client = app.CreateClient();
         (await client.RegisterAsync("fanowner")).EnsureSuccessStatusCode();
         await client.PutAsJsonAsync("/api/home-assistant", new HomeAssistantRequest("http://ha.test:8123", Token));
@@ -315,6 +339,22 @@ public sealed partial class HomeAssistantTests(PostgresFixture postgres)
         await SayAsync("set the fan to three");
         Assert.DoesNotContain("Sam's Fan", Described(), StringComparison.Ordinal);
         Assert.Equal("set Sam's fan to speed 3", house.Commands[^1].Text);
+
+        // Asked to, it looks there and then, and says what's new - or why it couldn't.
+        house.HasFan = true;
+        var commands = house.Commands.Count;
+        clock.Step(TimeSpan.FromSeconds(1));
+        await SayAsync("refresh the home assistant device list");
+        Assert.Contains("\"new\":[\"Sam's Fan\"]", Result(), StringComparison.Ordinal);
+        Assert.Equal(commands, house.Commands.Count);
+        house.Down = true;
+        clock.Step(TimeSpan.FromSeconds(1));
+        await SayAsync("how are the fans?");
+        Assert.Contains("couldn't be refreshed", Result(), StringComparison.Ordinal);
+
+        // The fans were named beside the question, and how the house was isn't kept to answer from.
+        Assert.Contains("In their home there is: Sam's Fan.", app.Llm.LastPrompt!.Last(m => m.Role == ChatRole.User).Content, StringComparison.Ordinal);
+        Assert.DoesNotContain(app.Llm.LastPrompt!, m => m.Role == ChatRole.System && m.Content.Contains("speed 5 of 12", StringComparison.Ordinal));
     }
 
     private sealed class SteppedClock : TimeProvider

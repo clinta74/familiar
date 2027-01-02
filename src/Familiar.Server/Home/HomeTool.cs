@@ -37,7 +37,9 @@ public sealed partial class HomeTool(HomeAssistant home, HomeAssistantLink link)
         "do: say the command simply, as you would to a smart speaker, naming the device or room (\"turn off the " +
         "kitchen light\", \"set the temperature in the hall to 21\", \"set the office fan to speed 3\", \"is the garage door open\"); " +
         "each change is a new call, and say the device's name, never \"it\". check: how things are " +
-        "now, in a room or the whole house." + Listed(),
+        "now, in a room or the whole house. Devices get added, and this list of them can be out of date: check also looks for new ones. So " +
+        "never say from the list, or from what you said before, that something isn't there: check first, every time it's asked. " +
+        "Asked to refresh the devices, check \"refresh\"." + Listed(),
         ToolSchema.Object(
             ["what", "command"],
             ("what", ToolSchema.Enum("do: a command or question for the home; check: how the devices are now.", Whats)),
@@ -62,6 +64,11 @@ public sealed partial class HomeTool(HomeAssistant home, HomeAssistantLink link)
         try
         {
             var (check, text) = Read(arguments);
+            if (text is not null && Refresh().IsMatch(text))
+            {
+                return await RefreshAsync(ct);
+            }
+
             return check ? await CheckAsync(text, ct) : await DoAsync(text, ct);
         }
         catch (HomeAssistantException exception)
@@ -112,6 +119,28 @@ public sealed partial class HomeTool(HomeAssistant home, HomeAssistantLink link)
         }
 
         return ToolResult.Success(data, $"Home: {answer.Speech}");
+    }
+
+    /// <summary>Asks Home Assistant for its devices again, and says how that went: it can't be seen from a speaker.</summary>
+    private async Task<ToolResult> RefreshAsync(CancellationToken ct)
+    {
+        var fresh = await home.LinkAsync(link.AccountId, TimeSpan.Zero, ct, patience: TimeSpan.FromSeconds(10));
+        if (fresh is null || fresh.LastError is not null || fresh.RefreshedAt == link.RefreshedAt)
+        {
+            return ToolResult.Failure($"{fresh?.LastError ?? "Home Assistant didn't answer in time."} Tell the user the devices couldn't be refreshed, and why.", "Couldn't refresh the devices");
+        }
+
+        var before = _devices.Select(d => d.Id).ToHashSet(StringComparer.Ordinal);
+        _devices = HomeAssistant.DevicesOf(fresh);
+        return ToolResult.Success(
+            new JsonObject
+            {
+                ["ok"] = true,
+                ["refreshed"] = Count(_devices.Count),
+                ["new"] = new JsonArray([.. _devices.Where(d => !before.Contains(d.Id)).Select(d => JsonValue.Create(d.Name))]),
+                ["devices"] = Rooms(_devices, MaxListed),
+            },
+            $"Refreshed {Count(_devices.Count)}");
     }
 
     private async Task<ToolResult> CheckAsync(string? room, CancellationToken ct)
@@ -238,9 +267,9 @@ public sealed partial class HomeTool(HomeAssistant home, HomeAssistantLink link)
     private static IEnumerable<string> Rooms(IEnumerable<HomeDevice> devices) =>
         devices.GroupBy(d => d.Area).Select(g => $"{g.Key ?? "Elsewhere"}: {string.Join(", ", g.Select(d => d.Name).Distinct())}");
 
-    private string Listed() => _devices.Count == 0 ? "" : $" Its devices: {Rooms(_devices, MaxListed)}";
+    private string Listed() => _devices.Count == 0 ? "" : $" Its devices when last looked: {Rooms(_devices, MaxListed)}";
 
-    private static bool IsSensor(HomeDevice device) =>
+    internal static bool IsSensor(HomeDevice device) =>
         device.Id.StartsWith("sensor.", StringComparison.Ordinal) || device.Id.StartsWith("binary_sensor.", StringComparison.Ordinal);
 
     /// <summary>
@@ -277,6 +306,10 @@ public sealed partial class HomeTool(HomeAssistant home, HomeAssistantLink link)
 
     [GeneratedRegex(@"^\s*(do|check)\b[\s,:;-]*(.*)$", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
     private static partial Regex DoOrCheck();
+
+    /// <summary>"refresh", "refresh the home assistant device list", but not "refresh rate" of something.</summary>
+    [GeneratedRegex(@"^\W*(please )?(refresh|reload|update|rescan)( (the|my|all|list|of|home|assistant|smart|house|devices?|everything))*\W*$", RegexOptions.IgnoreCase)]
+    private static partial Regex Refresh();
 
     [GeneratedRegex(@"^(the )?(everything|everywhere|all|any|anything|anywhere|whole house|house|home|all rooms)$", RegexOptions.IgnoreCase)]
     private static partial Regex Everywhere();
