@@ -187,9 +187,21 @@ answered, a timer set. No timings or distances measured yet. Nginx Proxy Manager
 until the site's nginx passed on the server's request not to (v0.3.34).
 
 **A wake word from the familiar's name:** the server already sends the name when a speaker connects. A
-detector that takes any phrase as text ("Hey" and the name) would follow a rename; training a model per
-name should hear better, but has to be redone for each. Try the first, on a Pi 2B and a Zero 2 W, against
-"Hey Jarvis", which stays as the fallback. Short names will set it off by mistake more.
+detector that takes any phrase as text ("Hey" and the name) would follow a rename without training.
+Tried (2026-12-28 to 2027-01-01) with sherpa-onnx's keyword spotter and its 3M zh-en model, which
+takes the name as sounds:
+
+- *On a PC, with generated voices* (30 names, 26 voices each; real people will differ): heard about 86%
+  of the time close up and 62% across an echoing room with talk in it, at threshold 0.15 and score 1.5.
+  No false wake-ups in 1.6 hours of generated household talk. How a name is said matters more than its
+  length, but names of two or three sounds have everyday words like them ("pipe" for Pip): four sounds
+  is the least to recommend, as a warning rather than a rule. Kokoro's own pronunciation of a name does
+  for ones not in the dictionary.
+- *On the Pi 2B, too slow:* one core takes 105% of real time, two threads 84% with over three cores busy,
+  more are worse. "Hey Jarvis" (microWakeWord) takes 7% of one core there, and Silero 26%.
+
+So the Pi 2B stays on "Hey Jarvis". Next, either the same test on a Zero 2 W, or a microWakeWord model
+trained for the name, which the Pi 2B could run but which has to be made again for each name.
 
 **On recognising voices:** good models are small enough for the CPU, but a command is only a second
 or two long and published accuracy is for longer speech. So it picks whose calendar to read, and
