@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using Familiar.Server.Auth;
+using Familiar.Server.Conversation;
 using Familiar.Server.Infrastructure;
 
 namespace Familiar.Server.Speakers;
@@ -113,13 +114,18 @@ public sealed record SpeakerSetup(
 /// <summary>Something for one speaker, on its account's stream. Everything else there ignores it.</summary>
 /// <param name="SpeakerId">Which.</param>
 /// <param name="DeviceId">Its sign-in.</param>
-/// <param name="Action">changed: ask how you should be set. chime: play the tone.</param>
+/// <param name="Action">
+/// changed: ask how you should be set. chime: play the tone. others, or alone: whether there are other
+/// speakers, and so whether to ask which of you is to answer.
+/// </param>
 public sealed record SpeakerEvent(Guid SpeakerId, Guid? DeviceId, string Action);
 
 public static class SpeakerActions
 {
     public const string Changed = "changed";
     public const string Chime = "chime";
+    public const string Others = "others";
+    public const string Alone = "alone";
 }
 
 /// <summary>Whose a speaker being added is, and where; with an id, one that's here already.</summary>
@@ -223,6 +229,11 @@ public static class SpeakerEndpoints
         own.MapPut("/status", async (SpeakerReport report, ClaimsPrincipal user, SpeakerStore store, CancellationToken ct) =>
             user.DeviceId() is { } device
                 ? Results.Ok(await store.ReportAsync(user.AccountId()!.Value, device, report, ct))
+                : AuthEndpoints.Error(StatusCodes.Status403Forbidden, "Only a speaker can do that."));
+        own.MapPost("/woken", async (SpeakerWokenRequest request, ClaimsPrincipal user, WhichSpeaker which, CancellationToken ct) =>
+            user.SpeakerId() is { } speaker
+                ? Results.Ok(new SpeakerWokenView(await which.AnswersAsync(
+                    new Place(user.AccountId()!.Value, speaker), Math.Clamp(request.Clear, -100, 100), TimeSpan.FromMilliseconds(Math.Clamp(request.AgoMs, 0, 5000)), ct)))
                 : AuthEndpoints.Error(StatusCodes.Status403Forbidden, "Only a speaker can do that."));
         own.MapGet("/wake-words/{id:guid}", async (Guid id, ClaimsPrincipal user, SpeakerStore store, CancellationToken ct) =>
             await store.ModelAsync(user.AccountId()!.Value, id, ct) is { } model ? Results.File(model, "application/octet-stream") : Results.NotFound());

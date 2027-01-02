@@ -1,6 +1,8 @@
 """Hearing the wake word, and when someone has finished talking. Both run on the Pi."""
 
+import array
 import enum
+import math
 from collections import deque
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -134,6 +136,41 @@ class Once:
         new = [p for p in sorted(phrases) if self._frame - self._last.get(p, -self._QUIET_FRAMES) > self._QUIET_FRAMES]
         self._last.update(dict.fromkeys(phrases, self._frame))
         return new[0] if new else None
+
+
+class Clearness:
+    """
+    How far the wake word stood out from the room, in dB. That tells which of two speakers is nearer,
+    as how loud it was doesn't: a sensitive microphone across the room can beat a dull one close by.
+
+    Measured on the sharper part of the sound, each sample against the two beside it. A voice's reaches
+    you straight, while what fills a room evenly is duller: its echo, a fan. In made-up rooms, one
+    speaker 1.5 to 3 times as far as the other, this picked the nearer 97% of the time; the whole of
+    the sound 92%; loudness about 70% (training/near.py).
+    """
+
+    # The wake word and what it takes to notice it; and before that, the room.
+    _WORD_FRAMES = 1200 // FRAME_MS
+    _ROOM_FRAMES = 10_000 // FRAME_MS
+
+    def __init__(self):
+        self._levels: deque[float] = deque(maxlen=self._WORD_FRAMES + self._ROOM_FRAMES)
+
+    def heard(self, frame: bytes) -> None:
+        """Called for every frame, so it has to be quick: one sample in four."""
+        samples = array.array("h", frame)
+        sharp = [2 * here - before - after for before, here, after in zip(samples[::4], samples[1::4], samples[2::4])]
+        self._levels.append(10 * math.log10(max(sum(s * s for s in sharp) / len(sharp), 1.0)))
+
+    def now(self) -> float:
+        """For a wake word noticed in the last frame."""
+        levels = list(self._levels)
+        word = sorted(levels[-self._WORD_FRAMES:])
+        # Its loudest quarter: the rest is softer sounds, gaps, and what came before it.
+        loud = word[-max(1, len(word) // 4):]
+        # Quiet is what the room comes back to, whatever's been said in it: a fifth of the time it's no more than this.
+        room = sorted(levels[:-self._WORD_FRAMES]) or word
+        return sum(loud) / len(loud) - room[len(room) // 5]
 
 
 class MicroWakeWord:

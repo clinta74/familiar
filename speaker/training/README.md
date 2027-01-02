@@ -43,6 +43,18 @@ much. Without "okay, go ahead" among them, "Okay Computer" learns to wake on any
 The last step ends in a table of how often it misses the phrase, and how often it wakes by mistake in an hour,
 at each cutoff. The model is `/w/trained/<name>/tflite_stream_state_internal_quant/stream_state_internal_quant.tflite`.
 
+The checkpoint that's best isn't always from the longest training: of two runs of "Hey Familiar", the shorter woke for as many
+voices, with fewer false wakes. Try them on talk it hasn't heard before choosing.
+
+## Which speaker is nearer
+
+`near.py` measures how often the nearer of two speakers is the one to answer, with the same voices and echoes:
+
+```
+docker run --rm -v wake-training:/w -v .:/opt/training -v ..:/opt/speaker wake-training \
+  python /opt/training/near.py /opt/speaker hey_familiar okay_computer
+```
+
 ## Using it
 
 Write it a `.json`, like those in [familiar_speaker/wake_words](../familiar_speaker/wake_words), with the phrase

@@ -12,6 +12,12 @@ from dataclasses import dataclass
 
 log = logging.getLogger(__name__)
 
+# How long to wait to be told whether to answer. Two answers are better than none, so after this it does.
+WOKEN_TIMEOUT = 0.6
+
+# What sending a recording gives back, in place of a message's id, when another speaker is answering it.
+ELSEWHERE = "elsewhere"
+
 # The server pings an idle stream every 15 s, so this long without a byte means it's gone.
 STREAM_TIMEOUT = 45
 REQUEST_TIMEOUT = 60
@@ -80,10 +86,18 @@ class FamiliarApi:
         return data
 
     def send_spoken(self, wav: bytes, over_reply: bool) -> str | None:
-        """What was said. Returns the message's id, or None if there were no words in it."""
+        """What was said. Returns the message's id, None if there were no words in it, or ELSEWHERE."""
         path = f"/api/conversation/audio?timeZone={self._zone}&overReply={str(over_reply).lower()}"
         with self._open("POST", path, wav, "audio/wav") as response:
-            return None if response.status == 204 else json.load(response)["id"]
+            if response.status == 204:
+                return ELSEWHERE if response.headers.get("X-Heard-Elsewhere") else None
+            return json.load(response)["id"]
+
+    def woken(self, clear: float, ago_ms: int) -> bool:
+        """It heard the wake word, and others may have. Whether it's the one to answer."""
+        body = json.dumps({"clear": round(clear, 1), "agoMs": ago_ms}).encode()
+        with self._open("POST", "/api/speaker/woken", body, "application/json", timeout=WOKEN_TIMEOUT) as response:
+            return bool(json.load(response)["yours"])
 
     def interrupt(self, reply_id: str | None, heard: str | None) -> None:
         body = json.dumps({"replyId": reply_id, "heard": heard}).encode()

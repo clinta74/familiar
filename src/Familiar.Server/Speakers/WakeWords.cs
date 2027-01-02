@@ -14,6 +14,7 @@ public static partial class WakeWords
     {
         ["hey_jarvis"] = "Hey Jarvis",
         ["okay_computer"] = "Okay Computer",
+        ["hey_familiar"] = "Hey Familiar",
         ["okay_nabu"] = "Okay Nabu",
         ["hey_mycroft"] = "Hey Mycroft",
         ["alexa"] = "Alexa",

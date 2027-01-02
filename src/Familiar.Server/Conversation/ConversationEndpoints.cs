@@ -4,6 +4,7 @@ using Familiar.Server.Auth;
 using Familiar.Server.Devices;
 using Familiar.Server.Infrastructure;
 using Familiar.Server.Scheduling;
+using Familiar.Server.Speakers;
 using Familiar.Server.Tools;
 using Microsoft.AspNetCore.Http.Features;
 
@@ -36,6 +37,9 @@ public static class ConversationEndpoints
     /// Also how a vanished client is noticed: the ping's write fails.
     /// </summary>
     internal static readonly TimeSpan PingInterval = TimeSpan.FromSeconds(15);
+
+    /// <summary>Says that what a speaker sent, another was already answering.</summary>
+    internal const string ElsewhereHeader = "X-Heard-Elsewhere";
 
     public static void MapConversationEndpoints(this IEndpointRouteBuilder routes)
     {
@@ -72,6 +76,7 @@ public static class ConversationEndpoints
         Scheduler scheduler,
         ConversationTurns turns,
         DeviceTools devices,
+        WhichSpeaker which,
         string? timeZone,
         bool? speak,
         string? capabilities,
@@ -108,6 +113,11 @@ public static class ConversationEndpoints
 
         try
         {
+            if (place.SpeakerId is not null)
+            {
+                which.Count(accountId);
+            }
+
             // Reconnect quickly: a phone coming back from a tunnel shouldn't wait.
             await WriteAsync(http, "retry: 2000\n\n", ct);
 
@@ -178,6 +188,14 @@ public static class ConversationEndpoints
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
             // The client went away.
+        }
+        finally
+        {
+            if (place.SpeakerId is not null)
+            {
+                subscription.Dispose();
+                which.Count(accountId);
+            }
         }
     }
 
@@ -293,6 +311,13 @@ public static class ConversationEndpoints
         try
         {
             var message = await turns.SubmitSpokenAsync(PlaceOf(http), buffer.ToArray(), contentType, Zone(timeZone), ct, From(http), overReply);
+            if (ReferenceEquals(message, ConversationTurns.HeardElsewhere))
+            {
+                // Still no content, for a speaker that doesn't know of this. One that does makes no tone.
+                http.Response.Headers[ElsewhereHeader] = "1";
+                return TypedResults.NoContent();
+            }
+
             return message is null
                 ? TypedResults.NoContent()
                 : TypedResults.Accepted((string?)null, MessageView.From(message));

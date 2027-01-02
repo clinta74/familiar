@@ -123,6 +123,7 @@ builder.Services.AddHostedService<HouseholdDelivery>();
 // Speakers in rooms (docs/SPEAKERS.md).
 builder.Services.AddSingleton<Familiar.Server.Speakers.SpeakerCodes>();
 builder.Services.AddSingleton<Familiar.Server.Speakers.SpeakerStore>();
+builder.Services.AddSingleton<Familiar.Server.Speakers.WhichSpeaker>();
 
 builder.Services.AddSingleton<ConversationHub>();
 builder.Services.AddSingleton<ConversationStore>();

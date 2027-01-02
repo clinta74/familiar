@@ -146,6 +146,7 @@ public sealed class SpeakerTests(PostgresFixture postgres)
         await using var stream = await SseClient.ConnectAsync(device, greet: false);
         await stream.ReadUntilAsync(EventTypes.Ready);
 
+        Assert.Equal(SpeakerActions.Alone, (await stream.ReadUntilAsync(EventTypes.Speaker))[^1].Payload<SpeakerEvent>().Action);
         var request = new SpeakerRequest("Living Room", "Living Room", ["okay_computer", "hey_jarvis"], 60, false, false, Headset.Id, Headset.Id);
         var changed = Assert.Single((await (await owner.PutAsJsonAsync($"/api/speakers/{id}", request)).ReadAsync<SpeakersView>()).Speakers);
         Assert.False(changed.UpToDate);
@@ -389,6 +390,7 @@ public sealed class SpeakerTests(PostgresFixture postgres)
 
         // Each remembers its own conversation, and not the other's.
         app.Llm.FragmentDelay = TimeSpan.Zero;
+        app.Stt.Transcript = "And once more";
         await SayToAsync(kitchen);
         await inKitchen.ReadUntilStateAsync(FamiliarState.Idle);
         var prompt = string.Join('\n', app.Llm.LastPrompt!.SkipLast(1).Select(m => m.Content));
@@ -440,6 +442,93 @@ public sealed class SpeakerTests(PostgresFixture postgres)
         // Starting over clears the rooms from view too.
         await owner.PostAsJsonAsync("/api/conversation/new", new { });
         Assert.Empty(await HistoryAsync(owner, rooms: true));
+    }
+
+    private static async Task<bool> WokenAsync(HttpClient speaker, double clear, int agoMs = 0) =>
+        (await (await speaker.PostAsJsonAsync("/api/speaker/woken", new SpeakerWokenRequest(clear, agoMs))).ReadAsync<SpeakerWokenView>()).Yours;
+
+    [Fact]
+    public async Task Of_two_that_hear_the_wake_word_the_one_its_clearest_to_answers()
+    {
+        await using var app = new FamiliarAppFactory(await postgres.CreateDatabaseAsync());
+        var owner = await SignedInAsync(app, "pi_box");
+        var kitchen = await AddAsync(app, owner, "Counter", "Kitchen");
+        var office = await AddAsync(app, owner, "Desk", "Office");
+        await using var chat = await ListenAsync(owner);
+        await using var inKitchen = await ListenAsync(kitchen);
+
+        // The only one: it's told so, and isn't kept waiting if it asks.
+        Assert.Equal("alone", Count(await inKitchen.ReadUntilAsync(EventTypes.Speaker)));
+        Assert.True(await WokenAsync(kitchen, 3, agoMs: 5000));
+
+        // Both are told when another comes.
+        await using (var inOffice = await ListenAsync(office))
+        {
+            Assert.Equal("others", Count(await inOffice.ReadUntilAsync(EventTypes.Speaker)));
+            Assert.Equal("others", Count(await inKitchen.ReadUntilAsync(EventTypes.Speaker)));
+
+            // The kitchen's said so first, and again as the words were heard later there than they came.
+            var further = WokenAsync(kitchen, 9);
+            var nearer = WokenAsync(office, 14, agoMs: 200);
+            Assert.Equal((false, true), (await further, await nearer));
+            var note = (await chat.ReadUntilAsync(EventTypes.Room))[^1].Payload<RoomEvent>();
+            Assert.Equal(("Kitchen", "(It heard that too, and left it to Desk: 9 dB clear of the room, and 14 there)"), (note.Message.Room, note.Message.Text));
+
+            // As good as level: whichever was last spoken to. That's the office, and too late to say so is too late.
+            var level = WokenAsync(office, 12, agoMs: 2500);
+            await Task.Delay(400);
+            Assert.False(await WokenAsync(kitchen, 12.8, agoMs: 2950));
+            Assert.True(await level);
+        }
+
+        Assert.Equal("alone", Count(await inKitchen.ReadUntilAsync(EventTypes.Speaker)));
+        Assert.Equal(HttpStatusCode.Forbidden, (await owner.PostAsJsonAsync("/api/speaker/woken", new SpeakerWokenRequest(9, 0))).StatusCode);
+
+        static string Count(List<SseEvent> events) => events[^1].Payload<SpeakerEvent>().Action;
+    }
+
+    [Fact]
+    public void As_good_as_level_goes_to_the_one_last_spoken_to()
+    {
+        var (near, far, other) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        Assert.Equal(near, WhichSpeaker.Clearest([(far, 9), (near, 12)], far));
+        Assert.Equal(far, WhichSpeaker.Clearest([(far, 11.1), (near, 12)], far));
+        Assert.Equal(near, WhichSpeaker.Clearest([(far, 11.9), (near, 12)], null));
+        Assert.Equal(near, WhichSpeaker.Clearest([(far, 11.9), (near, 12)], other));
+    }
+
+    [Fact]
+    public async Task The_same_request_from_two_speakers_is_answered_once()
+    {
+        await using var app = new FamiliarAppFactory(await postgres.CreateDatabaseAsync());
+        var owner = await SignedInAsync(app, "pi_box");
+        var kitchen = await AddAsync(app, owner, "Kitchen", "Kitchen");
+        var office = await AddAsync(app, owner, "Office", "Office");
+        await using var chat = await ListenAsync(owner);
+
+        app.Stt.Transcript = "Turn on all the lights, please.";
+        Assert.Equal(HttpStatusCode.Accepted, (await SayToAsync(kitchen)).StatusCode);
+        // Not quite what the other made of it.
+        app.Stt.Transcript = "turn on all the light please";
+        var second = await SayToAsync(office);
+        Assert.Equal((HttpStatusCode.NoContent, true), (second.StatusCode, second.Headers.Contains("X-Heard-Elsewhere")));
+        Assert.Equal("Turn on all the lights, please.", Assert.Single(await HistoryAsync(owner, rooms: true), m => m.Role == Familiar.Domain.Conversations.MessageRole.User).Text);
+
+        // Told apart by the wake word, they're two people who want the same.
+        await using (var inKitchen = await ListenAsync(kitchen))
+        await using (var inOffice = await ListenAsync(office))
+        {
+            Assert.True(await WokenAsync(kitchen, 9, agoMs: 1000));
+            Assert.True(await WokenAsync(office, 9));
+            app.Stt.Transcript = "Turn off the lights";
+            Assert.Equal(HttpStatusCode.Accepted, (await SayToAsync(kitchen)).StatusCode);
+            Assert.Equal(HttpStatusCode.Accepted, (await SayToAsync(office)).StatusCode);
+        }
+
+        // Something else at the same moment is someone else; and the same speaker again is them again.
+        app.Stt.Transcript = "What time is it?";
+        Assert.Equal(HttpStatusCode.Accepted, (await SayToAsync(office)).StatusCode);
+        Assert.Equal(HttpStatusCode.Accepted, (await SayToAsync(office)).StatusCode);
     }
 
     [Fact]

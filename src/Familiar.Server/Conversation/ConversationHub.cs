@@ -45,6 +45,10 @@ public sealed class ConversationHub
     public IReadOnlyList<Guid> Speakers(Guid accountId) =>
         [.. _places.Where(p => p.Key.AccountId == accountId && p.Key.SpeakerId is not null && p.Value.Here).Select(p => p.Key.SpeakerId!.Value)];
 
+    /// <summary>The account's speakers that are connected at this moment.</summary>
+    public IReadOnlyList<Guid> ListeningSpeakers(Guid accountId) =>
+        [.. _places.Where(p => p.Key.AccountId == accountId && p.Key.SpeakerId is not null && p.Value.Listening).Select(p => p.Key.SpeakerId!.Value)];
+
     /// <summary>Whether anything of the account's is open anywhere: a tab, the app, a speaker.</summary>
     public bool Listening(Guid accountId) => _places.Any(p => p.Key.AccountId == accountId && p.Value.Listening);
 

@@ -47,7 +47,7 @@ public sealed class ConversationTurns(
     PromptCalibration calibration,
     PictureReader pictureReader,
     ToolConfirmations confirmations,
-    Speakers.SpeakerStore speakers,
+    Speakers.SpeakerStore speakers, Speakers.WhichSpeaker which,
     ILogger<ConversationTurns> logger)
 {
     /// <summary>
@@ -121,10 +121,14 @@ public sealed class ConversationTurns(
     /// <summary>The account's chat, for what's said to one of its speakers to be seen in; null for anything said anywhere else.</summary>
     private RoomView? Shown(Guid accountId, SpokenThrough? through) => through is null ? null : new RoomView(hub.For(accountId), through, clock);
 
+    /// <summary>No message: what <see cref="SubmitSpokenAsync"/> gives back for a request another speaker is answering.</summary>
+    internal static readonly Message HeardElsewhere = new() { Content = "" };
+
     /// <summary>
     /// A spoken message: transcribe it, then carry on as if it had been typed - except that the reply
     /// is always spoken. Null when there were no words in it.
     /// </summary>
+    /// <returns><see cref="HeardElsewhere"/> if it came through a speaker and another has sent the same.</returns>
     /// <exception cref="SpeechUnavailableException">Speech-to-text can't be used.</exception>
     /// <remarks>
     /// overReply: whether the user started speaking while the familiar's reply was playing (or just
@@ -135,6 +139,7 @@ public sealed class ConversationTurns(
         Place place, byte[] audio, string contentType, TimeZoneInfo zone, CancellationToken ct, string? from = null, bool? overReply = null)
     {
         var receivedAt = clock.GetTimestamp();
+        var receivedOn = clock.GetUtcNow();
         var channel = hub.For(place);
         var through = place.SpeakerId is null ? null : await speakers.ThroughAsync(place, ct);
 
@@ -167,6 +172,13 @@ public sealed class ConversationTurns(
             channel.Publish(EventTypes.Error, new ErrorEvent("no-speech", "I didn't catch that - could you say it again?"));
             channel.Publish(EventTypes.State, new StateEvent(FamiliarState.Idle));
             return null;
+        }
+
+        if (place.SpeakerId is not null && which.HeardElsewhere(place, receivedOn - Speakers.WhichSpeaker.LengthOf(audio), text))
+        {
+            Shown(place.AccountId, through)?.Note($"It heard “{text}” too, which another speaker is answering");
+            channel.Publish(EventTypes.State, new StateEvent(FamiliarState.Idle));
+            return HeardElsewhere;
         }
 
         // The familiar hearing its own voice through the speakers (hands-free keeps the mic open).

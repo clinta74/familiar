@@ -10,11 +10,12 @@ import time
 from collections import deque
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
 
 from . import audio
-from .api import ApiError, Event, FamiliarApi
+from .api import ELSEWHERE, WOKEN_TIMEOUT, ApiError, Event, FamiliarApi
 from .audio import Clip, Player
-from .detect import Heard, SpeechDetector, SpeechModel, WakeModel
+from .detect import Clearness, Heard, SpeechDetector, SpeechModel, WakeModel
 
 log = logging.getLogger(__name__)
 
@@ -39,6 +40,18 @@ class State(enum.Enum):
     ANSWERING = enum.auto()
 
 
+@dataclass
+class Asked:
+    """The wake word was heard, and the server has been asked whether this is the speaker to answer."""
+
+    phrase: str
+    until: float
+    # None until it says.
+    mine: bool | None = None
+    # What's been said since, for if it is.
+    frames: list[bytes] = field(default_factory=list)
+
+
 class Session:
     """
     The event stream is this speaker's own; servers before 0.3.44 sent the whole account's (every
@@ -60,10 +73,15 @@ class Session:
         self._clock = clock
         self._detector = SpeechDetector()
         self._lock = threading.RLock()
-        self._workers = ThreadPoolExecutor(3, thread_name_prefix="speaker")
+        self._workers = ThreadPoolExecutor(4, thread_name_prefix="speaker")
 
         self.state = State.ASLEEP
         self._deadline = 0.0
+
+        # Whether the home has other speakers, which may hear the same wake word. The server says, if it knows to.
+        self._others = False
+        self._asked: Asked | None = None
+        self._clearness = Clearness()
 
         # Said here: the message ids the server gave back.
         self._mine: deque[str] = deque(maxlen=REMEMBER)
@@ -90,7 +108,7 @@ class Session:
     @property
     def idle(self) -> bool:
         """Nobody's talking to it, and it isn't saying anything."""
-        return self.state is State.ASLEEP and not self._player.busy
+        return self.state is State.ASLEEP and self._asked is None and not self._player.busy
 
     def change(self, wake: WakeModel | None, sounds: bool, follow_up: bool, volume: int) -> None:
         with self._lock:
@@ -104,9 +122,51 @@ class Session:
     # The microphone's thread
 
     def on_frame(self, frame: bytes) -> None:
-        if phrase := self._wake.heard(frame):
-            self.woken(phrase)
+        self._clearness.heard(frame)
+        phrase = self._wake.heard(frame)
+        if self._asked:
+            self._asked.frames.append(frame)
+            self._answered()
             return
+        if phrase:
+            if self._others:
+                self._ask(phrase)
+            else:
+                self.woken(phrase)
+            return
+        self._listen_to(frame)
+
+    def _ask(self, phrase: str) -> None:
+        """Until it's known who answers, it makes no sound, and goes on with what it was doing."""
+        heard_at, clear = self._clock(), self._clearness.now()
+        self._asked = asked = Asked(phrase, heard_at + WOKEN_TIMEOUT)
+
+        def ask() -> None:
+            try:
+                asked.mine = self._api.woken(clear, int((self._clock() - heard_at) * 1000))
+                log.info("%s, %.0f dB clear of the room: %s", phrase, clear, "answering" if asked.mine else "another speaker heard it better")
+            except (ApiError, OSError, ValueError, KeyError) as error:
+                log.warning("Couldn't ask which speaker is to answer: %s", error)
+                asked.mine = True
+
+        self._workers.submit(ask)
+
+    def _answered(self) -> None:
+        """Whether it is, once that's known or has taken too long."""
+        asked = self._asked
+        if asked.mine is None and self._clock() <= asked.until:
+            return
+        self._asked = None
+        if asked.mine is not False:
+            self.woken(asked.phrase)
+            for frame in asked.frames:
+                self._listen_to(frame)
+            return
+        with self._lock:
+            if self.state is State.LISTENING:
+                self._sleep()
+
+    def _listen_to(self, frame: bytes) -> None:
         with self._lock:
             if self.state is State.ANSWERING and self._clock() > self._deadline and not self._player.busy:
                 log.warning("No answer came")
@@ -167,7 +227,11 @@ class Session:
         with self._lock:
             self._sending -= 1
             held, self._held = self._held, []
-            if message:
+            if message == ELSEWHERE:
+                log.info("Another speaker is answering that")
+                if self.state is State.ANSWERING and self._sending == 0:
+                    self._sleep()
+            elif message:
                 self._mine.append(message)
             elif self.state is State.ANSWERING and self._sending == 0:
                 self._give_up()
@@ -181,6 +245,9 @@ class Session:
     def on_event(self, event: Event) -> None:
         with self._lock:
             match event.type:
+                case "speaker":
+                    if event.data["action"] in ("others", "alone"):
+                        self._others = event.data["action"] == "others"
                 case "message":
                     self._turn = event.data["id"]
                     self._next = [self._turn, *(n for n in self._next if n == ANNOUNCEMENT)]

@@ -1,6 +1,6 @@
 # Familiar — Speakers in the home
 
-**Status: parts A (2027-01-01) and B (2027-01-02) built; B is still to be tried on the Pi in use. C to E to come.** How several speakers work as one home: one account they all belong to,
+**Status: parts A (2027-01-01), B and C (2027-01-02) built; B is still to be tried on the Pi in use, and C with two. D and E to come.** How several speakers work as one home: one account they all belong to,
 each in its room, looked after together from Settings. The hardware, households and why there's a
 speaker at all are in [DEVICES.md](DEVICES.md); the program that runs on the Pi is in
 [speaker/](../speaker/README.md).
@@ -154,27 +154,39 @@ speaker measures the wake word against its own room's quiet:
 
 > **clearness** = level while the wake word was said − the room's level over the last ten seconds, in dB
 
-**How it goes:**
+It's measured on the sharper part of the sound, each sample against the two beside it: a voice's reaches you
+straight, while its echo and a fan's hum, which fill a room evenly, are duller. In made-up rooms with the real wake
+words, one speaker 1.5 to 3 times as far as the other, that picked the nearer 97% of the time. The whole of the sound
+picked it 92%, and loudness about 70%. ([speaker/training/near.py](../speaker/training/near.py) measures it.)
 
-1. Each speaker that wakes tells the server at once: how clear, how sure, and how long ago (so their clocks
-   needn't agree). It's recording already, so nothing that's said is lost while it waits.
-2. The server holds the first for 250 ms. Others from the same home, heard within 700 ms of it, are the same request.
-3. The clearest wins. Within 2 dB, the surer wake word; still level, whichever was last spoken to.
+How *sure* each was of the wake word says nothing: it's noticed the moment it passes the cutoff, so it's always just over it.
+
+**How it goes** (`WhichSpeaker`):
+
+1. Each speaker that wakes asks the server at once whether to answer: how clear, and how long ago (so their clocks
+   needn't agree). It keeps what's said meanwhile, so nothing is lost, and makes no sound yet.
+2. The server holds the first until every speaker that's connected has asked, or 250 ms. Others from the same home, heard
+   within 700 ms of it, are the same request. One that asks later is told it's answered.
+3. The clearest wins. Within 1 dB, it's whichever was last spoken to, if that's one of them.
 4. The winner gives its tone and carries on. The others go back to sleep without a sound, and a reply or story they
    were in the middle of isn't stopped.
 
-**Not waiting for nothing.** With no other speaker of the home connected, there's no wait. If the server
-doesn't answer in 600 ms, the speaker carries on by itself: two answers are better than none.
+**Not waiting for nothing.** The server tells each speaker whether there are others, as they come and go. One alone doesn't
+ask. If the server doesn't answer in 600 ms, the speaker carries on by itself: two answers are better than none.
 
-**A second catch, for one that slips through.** If two speakers of a home send recordings that began within two seconds
-of each other, and the words come out nearly the same, the less clear one is dropped.
+**A second catch, for one that slips through.** If two speakers of a home send recordings that began within a second of
+each other, and more than four words in five are the same, the second to arrive is dropped. Unless both were told to
+answer: then it's two people asking much the same.
+
+**Seeing it.** The account's chat on the website says when a speaker left something to another, and how clear it was to
+each. The log has every one with its numbers.
 
 **What it can't tell:** two people in different rooms saying the wake word within the same second. One would
 be ignored, and have to say it again. If that turns out to matter, speakers that can't hear each other can
 be put in separate groups.
 
-**Needs measuring.** The 250 ms, 700 ms and 2 dB are estimates until two real speakers are in real rooms. Every decision
-is logged with its numbers, so they can be set from what happens.
+**Needs measuring.** Two whole speaker programs in a made-up room did this right, and were told in under 100 ms. Real rooms
+have doors, and furniture, and two speakers that aren't the same: the 250 ms, 700 ms and 1 dB may change.
 
 ## 8. Timers and announcements
 

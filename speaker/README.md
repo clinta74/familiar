@@ -13,6 +13,7 @@ a microphone across a room, and being heard over its own voice.
 - Sends what's said next, up to the first pause, and plays the reply.
 - After a question of its own ("for how long?"), listens for the answer without the wake word.
 - The wake word during a reply stops it and listens.
+- With other speakers about, asks the server which heard you best, and only that one answers.
 - Chimes and speaks timers, reminders and announcements.
 - Plays only replies to what was said to it, not ones to your phone.
 - Takes its settings from the website: room, wake words, volume, microphone and loudspeaker. If one

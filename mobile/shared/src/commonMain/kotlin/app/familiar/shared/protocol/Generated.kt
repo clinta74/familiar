@@ -990,7 +990,10 @@ data class SpeakerEvent(
     val speakerId: String,
     /** Its sign-in. */
     val deviceId: String? = null,
-    /** changed: ask how you should be set. chime: play the tone. */
+    /**
+     * changed: ask how you should be set. chime: play the tone. others, or alone: whether there are
+     * other speakers, and so whether to ask which of you is to answer.
+     */
     val action: String,
 )
 

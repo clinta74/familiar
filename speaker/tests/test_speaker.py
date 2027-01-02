@@ -3,6 +3,7 @@
 import array
 import hashlib
 import json
+import random
 import tempfile
 import threading
 import time
@@ -11,9 +12,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from familiar_speaker import audio, config
-from familiar_speaker.api import ApiError, Event, FamiliarApi, parse_events
+from familiar_speaker.api import ELSEWHERE, WOKEN_TIMEOUT, ApiError, Event, FamiliarApi, parse_events
 from familiar_speaker.audio import PLAY_BYTES_PER_SECOND, Clip, Player
-from familiar_speaker.detect import FRAME_BYTES, FRAME_MS, Heard, Once, SpeechDetector
+from familiar_speaker.detect import FRAME_BYTES, FRAME_MS, Clearness, Heard, Once, SpeechDetector
 from familiar_speaker.remote import Remote
 from familiar_speaker.session import ANSWER_SECONDS, LISTEN_SECONDS, Session, State
 
@@ -68,6 +69,10 @@ class FakeApi:
         self.answer = "m1"
         self.gate = threading.Event()
         self.gate.set()
+        self.woken_for = []
+        self.chosen = True
+        self.choosing = threading.Event()
+        self.choosing.set()
 
     def send_spoken(self, wav, over_reply):
         self.sent.append(wav)
@@ -75,6 +80,13 @@ class FakeApi:
         if isinstance(self.answer, Exception):
             raise self.answer
         return self.answer
+
+    def woken(self, clear, ago_ms):
+        self.woken_for.append((clear, ago_ms))
+        self.choosing.wait(3)
+        if isinstance(self.chosen, Exception):
+            raise self.chosen
+        return self.chosen
 
     def interrupt(self, reply_id, heard):
         self.interrupts.append((reply_id, heard))
@@ -131,6 +143,30 @@ class OnceTests(unittest.TestCase):
         self.assertEqual("Hey Jarvis", once.new({"Hey Jarvis"}))
         self.assertEqual("Okay Computer", once.new({"Hey Jarvis", "Okay Computer"}))
         self.assertIsNone(once.new({"Okay Computer"}))
+
+
+class ClearnessTests(unittest.TestCase):
+    @staticmethod
+    def clearness(*parts):
+        clearness, noise = Clearness(), random.Random(1)
+        for loudness, ms in parts:
+            for _ in range(ms // FRAME_MS):
+                clearness.heard(array.array("h", [round(noise.gauss(0, loudness)) for _ in range(FRAME_BYTES // 2)]).tobytes())
+        return clearness.now()
+
+    def test_it_is_how_far_the_word_stands_out_and_not_how_loud_it_is(self):
+        # A sensitive microphone over there, and a dull one here: ten times the sound, and half the difference.
+        there = self.clearness((1000, 10_000), (3000, 700), (1000, 200))
+        here = self.clearness((20, 10_000), (200, 700), (20, 200))
+        self.assertAlmostEqual(9.5, there, delta=1.5)
+        self.assertAlmostEqual(20, here, delta=1.5)
+
+    def test_talk_before_it_is_not_the_rooms_quiet(self):
+        self.assertAlmostEqual(20, self.clearness((20, 3000), (200, 6000), (20, 400), (200, 700), (20, 200)), delta=1.5)
+
+    def test_just_started_or_in_silence_it_still_says_something(self):
+        self.assertAlmostEqual(20, self.clearness((20, 500), (200, 700)), delta=1.5)
+        self.assertEqual(0, self.clearness((0, 64)))
 
 
 class PlayerTests(unittest.TestCase):
@@ -315,6 +351,84 @@ class SessionTests(unittest.TestCase):
         self.event("message", id="m1")
         self.reply()
         until(lambda: self.heard("/b"))
+
+    def others(self, action="others"):
+        self.event("speaker", speakerId="s1", deviceId=None, action=action)
+
+    def test_with_others_about_it_asks_first_and_loses_nothing_said_meanwhile(self):
+        self.others()
+        self.api.choosing.clear()
+        self.hear(WAKE)
+        self.hear(SPEECH, 300)
+        # Not a sound until it knows.
+        self.assertIs(State.ASLEEP, self.session.state)
+        self.assertFalse(self.session.idle)
+        self.assertEqual([], self.played)
+        self.api.choosing.set()
+        until(lambda: self.session._asked.mine is not None)
+        self.hear(SPEECH, 300)
+        self.assertIs(State.LISTENING, self.session.state)
+        self.hear(QUIET, 800)
+        until(lambda: self.api.sent)
+        self.assertGreater(len(self.api.sent[0]), 600 // FRAME_MS * FRAME_BYTES)
+        self.assertEqual(1, len(self.api.woken_for))
+
+    def test_if_another_heard_it_better_it_says_nothing(self):
+        self.others()
+        self.api.chosen = False
+        self.hear(WAKE)
+        until(lambda: self.session._asked.mine is not None)
+        self.hear(SPEECH, 600)
+        self.hear(QUIET, 800)
+        time.sleep(0.05)
+        self.assertTrue(self.session.idle)
+        self.assertEqual(([], []), (self.played, self.api.sent))
+
+    def test_a_reply_goes_on_when_the_wake_word_was_for_another(self):
+        self.others()
+        self.ask()
+        until(lambda: self.session._asked is None and self.session._sending == 0)
+        self.event("message", id="m1")
+        self.api.chosen = False
+        self.hear(WAKE)
+        until(lambda: self.session._asked.mine is not None)
+        self.hear(QUIET)
+        self.assertIs(State.ANSWERING, self.session.state)
+        self.assertEqual([], self.api.interrupts)
+        self.reply()
+        until(lambda: self.heard("/b"))
+
+    def test_with_no_word_from_the_server_it_answers(self):
+        self.others()
+        self.api.choosing.clear()
+        self.hear(WAKE)
+        self.hear(QUIET, 300)
+        self.assertIs(State.ASLEEP, self.session.state)
+        self.now += WOKEN_TIMEOUT + 0.1
+        self.hear(QUIET)
+        self.assertIs(State.LISTENING, self.session.state)
+        self.api.choosing.set()
+        # And at once, if it can't be asked at all.
+        self.now += LISTEN_SECONDS + 1
+        self.hear(QUIET)
+        self.api.chosen = OSError("unreachable")
+        self.hear(WAKE)
+        until(lambda: self.session._asked.mine is not None)
+        self.hear(QUIET)
+        self.assertIs(State.LISTENING, self.session.state)
+
+    def test_alone_it_does_not_ask(self):
+        self.others()
+        self.others("alone")
+        self.hear(WAKE)
+        self.assertIs(State.LISTENING, self.session.state)
+        self.assertEqual([], self.api.woken_for)
+
+    def test_what_another_is_answering_is_left_to_it_without_a_sound(self):
+        self.api.answer = ELSEWHERE
+        self.ask()
+        until(lambda: self.session.state is State.ASLEEP and not self.player.busy)
+        self.assertNotIn(audio.DIDNT_CATCH, b"".join(self.played))
 
     def test_an_answer_that_never_comes_is_given_up_on(self):
         self.ask()

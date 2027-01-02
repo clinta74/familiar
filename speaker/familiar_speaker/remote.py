@@ -74,9 +74,10 @@ class Remote:
         if event.type == "ready":
             self._worker.submit(self.sync)
         elif event.type == "speaker" and self._id in (None, event.data["speakerId"]):
-            if event.data["action"] == "chime" and self._session and self._id:
+            action = event.data["action"]
+            if action == "chime" and self._session and self._id:
                 self._session.chime()
-            else:
+            elif action not in ("others", "alone"):
                 self._worker.submit(self.sync)
 
     # Its own thread
