@@ -24,6 +24,7 @@ export type {
   LinkView,
   ReplyStartEvent,
   ReplyTruncatedEvent,
+  RoomEvent,
   ShoppingEvent,
   ShoppingItemView,
   SpokenWord,

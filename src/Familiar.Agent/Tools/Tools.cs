@@ -32,12 +32,24 @@ public sealed record ToolCall(string Id, string Name, JsonObject Arguments);
 /// What the user said this turn: when they've switched on more MCP tools than the model is offered,
 /// the ones offered are those that fit it best.
 /// </param>
+/// <param name="Through">The speaker they said it to, if they did: "the lights" are that room's.</param>
 public sealed record ToolContext(
     Guid AccountId, Guid ReplyId, TimeZoneInfo Zone, DateTimeOffset Now, bool LookUps = false, string? HomePlace = null, string? From = null,
-    HomeLocation? Home = null, IReadOnlyList<string>? UserLinks = null, string? Asked = null)
+    HomeLocation? Home = null, IReadOnlyList<string>? UserLinks = null, string? Asked = null,
+    SpokenThrough? Through = null)
 {
     /// <summary>What this reply's tools have done so far.</summary>
     public ToolTurn Turn { get; } = new();
+}
+
+/// <summary>A speaker someone is talking to the familiar through.</summary>
+/// <param name="SpeakerId">Which.</param>
+/// <param name="Name">What it's called.</param>
+/// <param name="Room">The room it's in, if it's been given one.</param>
+public sealed record SpokenThrough(Guid SpeakerId, string Name, string? Room)
+{
+    /// <summary>Where that is, to show: its room, or else its name.</summary>
+    public string Where => Room ?? Name;
 }
 
 /// <summary>Where the user lives, as picked in Settings: a named place and its coordinates.</summary>

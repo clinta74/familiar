@@ -20,7 +20,7 @@ public sealed class InvitationNotices(
         try
         {
             // With nowhere open to hear it, it's for a notification, not for finding in the conversation later.
-            if (hub.For(accountId).Listening && await store.IsWaitingAsync(invitation.Id, ct))
+            if (hub.Listening(accountId) && await store.IsWaitingAsync(invitation.Id, ct))
             {
                 await turns.AnnounceAsync(
                     new Announcement(accountId, $"{Title(invitation)}. {Body}", Emotion.Joy, 0.5, Gesture.Nod,

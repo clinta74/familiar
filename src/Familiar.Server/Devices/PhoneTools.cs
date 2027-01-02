@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using Familiar.Agent.Tools;
 using Familiar.Domain.Tools;
+using Familiar.Server.Tools;
 
 namespace Familiar.Server.Devices;
 
@@ -90,7 +91,7 @@ public sealed class SendTextTool(DeviceTools devices, TextDrafts drafts) : Phone
         // like any first call - or, with nothing to read back, it says why not.
         // After a yes, the same words again without send are the same text: sent, not read back again.
         var send = ToolArgs.Bool(arguments, "send") == true;
-        if (drafts.Approved(context.AccountId, context.ReplyId) is { } approved
+        if (drafts.Approved(context.Place(), context.ReplyId) is { } approved
             && (send || string.Equals(ToolArgs.String(arguments, "message")?.Trim(), approved.Message, StringComparison.Ordinal)))
         {
             return await SendAsync(context, ct);
@@ -141,7 +142,7 @@ public sealed class SendTextTool(DeviceTools devices, TextDrafts drafts) : Phone
         var name = Said(answer.Result, "to") ?? to;
         var label = Said(answer.Result, "label");
         var who = string.IsNullOrEmpty(label) || PhoneNumber(name) ? name : $"{name}'s {label.ToLowerInvariant()}";
-        drafts.Hold(context.AccountId, to, name, message);
+        drafts.Hold(context.Place(), to, name, message);
         var ask = $"Send \"{message}\" to {who}?";
 
         // Said as it is, not in the model's words: it left out what the text says (2026-10-18), and a
@@ -159,14 +160,14 @@ public sealed class SendTextTool(DeviceTools devices, TextDrafts drafts) : Phone
     private async Task<ToolResult> SendAsync(ToolContext context, CancellationToken ct)
     {
         // Their yes, just now, in their own words, to the text read back - and nobody else's words since.
-        if (drafts.Approved(context.AccountId, context.ReplyId) is not { } draft || context.Turn.OutsideText || context.Turn.LookUps > 0)
+        if (drafts.Approved(context.Place(), context.ReplyId) is not { } draft || context.Turn.OutsideText || context.Turn.LookUps > 0)
         {
             return ToolResult.Failure(
                 "Not sent: they haven't just said yes to it being read back. Call send_text without send to read it back first.",
                 "Not sent");
         }
 
-        drafts.Done(context.AccountId);
+        drafts.Done(context.Place());
         var answer = await _devices.InvokeAsync(context.AccountId, DeviceCapabilities.SendText, DeviceCapabilities.SendText,
             new JsonObject { ["to"] = draft.To, ["message"] = draft.Message, ["expect"] = draft.Name }, ct, context.From, browsers: false);
         if (answer is null)

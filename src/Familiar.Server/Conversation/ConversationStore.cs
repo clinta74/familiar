@@ -1,6 +1,7 @@
 using Familiar.Domain.Conversations;
 using Familiar.Domain.Familiars;
 using Familiar.Persistence;
+using Familiar.Server.Tools;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 
@@ -12,23 +13,23 @@ namespace Familiar.Server.Conversation;
 /// </summary>
 public sealed class ConversationStore(IDbContextFactory<FamiliarDbContext> factory, TimeProvider clock)
 {
-    /// <summary>The account's most recently active conversation, started if there isn't one.</summary>
-    public async Task<Domain.Conversations.Conversation> CurrentAsync(Guid accountId, CancellationToken ct)
+    /// <summary>A place's most recently active conversation, started if there isn't one.</summary>
+    public async Task<Domain.Conversations.Conversation> CurrentAsync(Place place, CancellationToken ct)
     {
         await using var db = await factory.CreateDbContextAsync(ct);
         var current = await db.Conversations.AsNoTracking()
-            .Where(c => c.AccountId == accountId)
+            .Where(c => c.AccountId == place.AccountId && c.SpeakerId == place.SpeakerId)
             .OrderByDescending(c => c.LastMessageAt)
             .FirstOrDefaultAsync(ct);
 
-        return current ?? await StartAsync(accountId, ct);
+        return current ?? await StartAsync(place, ct);
     }
 
-    public async Task<Domain.Conversations.Conversation> StartAsync(Guid accountId, CancellationToken ct)
+    public async Task<Domain.Conversations.Conversation> StartAsync(Place place, CancellationToken ct)
     {
         await using var db = await factory.CreateDbContextAsync(ct);
         var now = clock.GetUtcNow();
-        var conversation = new Domain.Conversations.Conversation { AccountId = accountId, StartedAt = now, LastMessageAt = now };
+        var conversation = new Domain.Conversations.Conversation { AccountId = place.AccountId, SpeakerId = place.SpeakerId, StartedAt = now, LastMessageAt = now };
         db.Conversations.Add(conversation);
         await db.SaveChangesAsync(ct);
         return conversation;
@@ -89,7 +90,8 @@ public sealed class ConversationStore(IDbContextFactory<FamiliarDbContext> facto
                 && (t.Risk == Domain.Tools.ToolRisk.Read || t.Risk == Domain.Tools.ToolRisk.LookUp))
             .ToListAsync(ct);
         var (notes, outside) = ToolNotes.For(history, runs);
-        var latest = replies.TakeLast(ToolNotes.OutsideReplies).ToList();
+        // What a speaker said of a message or a reminder is known by the one it's a copy of.
+        var latest = history.Where(m => m.Role == MessageRole.Assistant).TakeLast(ToolNotes.OutsideReplies).Select(m => m.CopyOf ?? m.Id).ToList();
         return (notes, outside
             || await db.HouseholdMessages.AnyAsync(m => m.ToAccountId == accountId && latest.Contains(m.Id), ct)
             || await db.ScheduledJobs.AnyAsync(j => j.AccountId == accountId && j.SetBy != null && latest.Contains(j.Id), ct));
@@ -131,12 +133,12 @@ public sealed class ConversationStore(IDbContextFactory<FamiliarDbContext> facto
         await db.Messages.Where(m => m.Id == messageId).ExecuteUpdateAsync(m => m.SetProperty(x => x.PromptText, promptText), ct);
     }
 
-    /// <summary>The current conversation's latest messages, oldest first, for a client opening the app.</summary>
+    /// <summary>The latest messages of the conversation the account's phones and browsers share, oldest first, for a client opening the app.</summary>
     public async Task<IReadOnlyList<Message>> RecentAsync(Guid accountId, int limit, CancellationToken ct)
     {
         await using var db = await factory.CreateDbContextAsync(ct);
         var conversationId = await db.Conversations
-            .Where(c => c.AccountId == accountId)
+            .Where(c => c.AccountId == accountId && c.SpeakerId == null)
             .OrderByDescending(c => c.LastMessageAt)
             .Select(c => (Guid?)c.Id)
             .FirstOrDefaultAsync(ct);
@@ -154,6 +156,59 @@ public sealed class ConversationStore(IDbContextFactory<FamiliarDbContext> facto
 
         recent.Reverse();
         return recent;
+    }
+
+    /// <summary>
+    /// What's been said to the account's speakers and by them, oldest first, with where and what it did:
+    /// for its chat on the website, so that what happens in the rooms can be followed. Since the
+    /// chat was last started over; and not the timers and messages they said as everywhere else did.
+    /// </summary>
+    public async Task<IReadOnlyList<MessageView>> RoomMessagesAsync(Guid accountId, int limit, CancellationToken ct)
+    {
+        await using var db = await factory.CreateDbContextAsync(ct);
+        // The first conversation there only says when somebody first typed something.
+        var started = await db.Conversations.Where(c => c.AccountId == accountId && c.SpeakerId == null)
+            .OrderByDescending(c => c.StartedAt).Select(c => c.StartedAt).Take(2).ToListAsync(ct);
+        var since = started.Count > 1 ? started[0] : DateTimeOffset.MinValue;
+
+        var said = await (
+            from m in db.Messages.AsNoTracking()
+            join c in db.Conversations on m.ConversationId equals c.Id
+            join s in db.Speakers on c.SpeakerId equals s.Id
+            where c.AccountId == accountId && m.CopyOf == null && m.CreatedAt >= since
+            orderby m.CreatedAt descending, m.Id descending
+            select new { Message = m, Where = s.Room ?? s.Name }).Take(limit).ToListAsync(ct);
+        if (said.Count == 0)
+        {
+            return [];
+        }
+
+        said.Reverse();
+        var replies = said.Select(m => (Guid?)m.Message.Id).ToList();
+        var from = said[0].Message.CreatedAt.AddMinutes(-5);
+        var did = (await db.ToolInvocations.AsNoTracking()
+            .Where(t => t.AccountId == accountId && t.CreatedAt >= from && replies.Contains(t.ReplyId))
+            .OrderBy(t => t.CreatedAt).ThenBy(t => t.Id)
+            .Select(t => new { t.ReplyId, t.Id, t.Tool, t.Outcome, t.Summary })
+            .ToListAsync(ct)).ToLookup(t => t.ReplyId);
+        return [.. said.Select(m => MessageView.From(m.Message) with
+        {
+            Room = m.Where,
+            Tools = did[m.Message.Id].Select(t => new ToolUseView(t.Id.ToString(), t.Tool, false, t.Outcome == Domain.Tools.ToolOutcome.Succeeded, t.Summary)).ToList()
+                is { Count: > 0 } tools ? tools : null,
+        })];
+    }
+
+    /// <summary>How long what's said to a speaker is kept: long enough to find out what it heard.</summary>
+    public static readonly TimeSpan RoomsKept = TimeSpan.FromDays(7);
+
+    /// <summary>Forgets what was said to speakers over <see cref="RoomsKept"/> ago.</summary>
+    public async Task ForgetRoomsAsync(CancellationToken ct)
+    {
+        await using var db = await factory.CreateDbContextAsync(ct);
+        var before = clock.GetUtcNow() - RoomsKept;
+        await db.Messages.Where(m => m.CreatedAt < before && db.Conversations.Any(c => c.Id == m.ConversationId && c.SpeakerId != null)).ExecuteDeleteAsync(ct);
+        await db.Conversations.Where(c => c.SpeakerId != null && c.LastMessageAt < before).ExecuteDeleteAsync(ct);
     }
 
     /// <summary>
@@ -210,25 +265,25 @@ public sealed class ConversationStore(IDbContextFactory<FamiliarDbContext> facto
         return content[end..].Trim().Length == 0 ? null : content[..end].Trim();
     }
 
-    /// <summary>What the familiar said last in the current conversation, for the echo guard.</summary>
-    public async Task<string?> LastReplyAsync(Guid accountId, CancellationToken ct)
+    /// <summary>What the familiar said last in a place, for the echo guard.</summary>
+    public async Task<string?> LastReplyAsync(Place place, CancellationToken ct)
     {
         await using var db = await factory.CreateDbContextAsync(ct);
         return await db.Messages
             .Where(m => m.Role == MessageRole.Assistant)
-            .Join(db.Conversations.Where(c => c.AccountId == accountId), m => m.ConversationId, c => c.Id, (m, _) => m)
+            .Join(db.Conversations.Where(c => c.AccountId == place.AccountId && c.SpeakerId == place.SpeakerId), m => m.ConversationId, c => c.Id, (m, _) => m)
             .OrderByDescending(m => m.CreatedAt)
             .Select(m => m.Content)
             .FirstOrDefaultAsync(ct);
     }
 
-    /// <summary>When the user and the familiar last exchanged anything before a moment, across conversations.</summary>
-    public async Task<DateTimeOffset?> LastMessageAtAsync(Guid accountId, DateTimeOffset before, CancellationToken ct)
+    /// <summary>When the user and the familiar last exchanged anything in a place before a moment, across its conversations.</summary>
+    public async Task<DateTimeOffset?> LastMessageAtAsync(Place place, DateTimeOffset before, CancellationToken ct)
     {
         await using var db = await factory.CreateDbContextAsync(ct);
         return await db.Messages
             .Where(m => m.CreatedAt < before)
-            .Join(db.Conversations.Where(c => c.AccountId == accountId), m => m.ConversationId, c => c.Id, (m, _) => m)
+            .Join(db.Conversations.Where(c => c.AccountId == place.AccountId && c.SpeakerId == place.SpeakerId), m => m.ConversationId, c => c.Id, (m, _) => m)
             .OrderByDescending(m => m.CreatedAt)
             .Select(m => (DateTimeOffset?)m.CreatedAt)
             .FirstOrDefaultAsync(ct);

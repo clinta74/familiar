@@ -58,6 +58,24 @@ public sealed class SpeakerTests(PostgresFixture postgres)
         return await response.ReadAsync<SpeakerSetup>();
     }
 
+    /// <summary>Says something to a speaker: whatever <see cref="FakeSpeechToText.Transcript"/> is.</summary>
+    private static Task<HttpResponseMessage> SayToAsync(HttpClient speaker)
+    {
+        var body = new ByteArrayContent([1, 2, 3]);
+        body.Headers.ContentType = new("audio/wav");
+        return speaker.PostAsync("/api/conversation/audio?overReply=false", body);
+    }
+
+    private static async Task<SseClient> ListenAsync(HttpClient client)
+    {
+        var stream = await SseClient.ConnectAsync(client, greet: false);
+        await stream.ReadUntilAsync(EventTypes.Ready);
+        return stream;
+    }
+
+    private static async Task<List<MessageView>> HistoryAsync(HttpClient client, bool rooms) =>
+        await (await client.GetAsync($"/api/conversation/messages?rooms={rooms}")).ReadAsync<List<MessageView>>();
+
     private static async Task RefusedAsync(string why, Task<HttpResponseMessage> request)
     {
         var response = await request;
@@ -313,7 +331,10 @@ public sealed class SpeakerTests(PostgresFixture postgres)
         await using var stream = await SseClient.ConnectAsync(owner);
         await stream.ReadUntilAsync(EventTypes.Ready);
 
-        async Task<(string Persona, string Said)> AfterAsync(Func<Task<HttpResponseMessage>> say)
+        await using var room = await SseClient.ConnectAsync(office, greet: false);
+        await room.ReadUntilAsync(EventTypes.Ready);
+
+        async Task<(string Persona, string Said)> AfterAsync(Func<Task<HttpResponseMessage>> say, SseClient stream)
         {
             Assert.Equal(HttpStatusCode.Accepted, (await say()).StatusCode);
             await stream.ReadUntilAsync(EventTypes.Message);
@@ -322,25 +343,174 @@ public sealed class SpeakerTests(PostgresFixture postgres)
         }
 
         Task<HttpResponseMessage> TypeAsync() => owner.PostAsJsonAsync("/api/conversation/messages", new SendMessageRequest("Hello", null));
-        Task<HttpResponseMessage> SpeakAsync()
-        {
-            var body = new ByteArrayContent([1, 2, 3]);
-            body.Headers.ContentType = new("audio/wav");
-            return office.PostAsync("/api/conversation/audio?overReply=false", body);
-        }
+        Task<HttpResponseMessage> SpeakAsync() => SayToAsync(office);
 
-        var typed = await AfterAsync(TypeAsync);
+        var typed = await AfterAsync(TypeAsync, stream);
         Assert.Contains("Call them pi_box.", typed.Persona, StringComparison.Ordinal);
         Assert.DoesNotContain("speaker", typed.Said, StringComparison.Ordinal);
 
         (await owner.PostAsJsonAsync("/api/household", new CreateHouseholdRequest("The Burrow", "Home"))).EnsureSuccessStatusCode();
-        typed = await AfterAsync(TypeAsync);
+        typed = await AfterAsync(TypeAsync, stream);
         Assert.Contains("Call them Home.", typed.Persona, StringComparison.Ordinal);
 
         // The persona stays as it was, so the model server needn't read it all again for each speaker.
-        var spoken = await AfterAsync(SpeakAsync);
+        var spoken = await AfterAsync(SpeakAsync, room);
         Assert.Equal(typed.Persona, spoken.Persona);
         Assert.Contains("They're in the Back Room, talking to you through the speaker there", spoken.Said, StringComparison.Ordinal);
+    }
+
+    /// <summary>What the plan calls done: two rooms at once, neither cutting the other off (docs/SPEAKERS.md, 5).</summary>
+    [Fact]
+    public async Task Two_speakers_talk_at_once_without_cutting_each_other_off()
+    {
+        await using var app = new FamiliarAppFactory(await postgres.CreateDatabaseAsync());
+        var owner = await SignedInAsync(app, "pi_box");
+        var kitchen = await AddAsync(app, owner, "Kitchen", "Kitchen");
+        var office = await AddAsync(app, owner, "Office", "Office");
+        await using var inKitchen = await ListenAsync(kitchen);
+        await using var inOffice = await ListenAsync(office);
+        app.Llm.FragmentDelay = TimeSpan.FromMilliseconds(150);
+        app.Llm.Fragments = ["[joy:0.8] One", " two", " three", " four", " five", " six."];
+
+        app.Stt.Transcript = "Count in the kitchen";
+        await SayToAsync(kitchen);
+        await inKitchen.ReadUntilAsync(EventTypes.ReplyStart);
+        app.Stt.Transcript = "Count in the office";
+        await SayToAsync(office);
+        await inOffice.ReadUntilAsync(EventTypes.ReplyStart);
+        // And stopping one is only stopping that one.
+        await office.PostAsJsonAsync("/api/conversation/interrupt", new InterruptRequest(null, null));
+
+        var first = await inKitchen.ReadUntilStateAsync(FamiliarState.Idle);
+        var second = await inOffice.ReadUntilStateAsync(FamiliarState.Idle);
+        Assert.Equal(("One two three four five six.", false), End(first));
+        Assert.True(End(second).Interrupted);
+        Assert.DoesNotContain(first, e => e.Type is EventTypes.Message or EventTypes.Room);
+
+        // Each remembers its own conversation, and not the other's.
+        app.Llm.FragmentDelay = TimeSpan.Zero;
+        await SayToAsync(kitchen);
+        await inKitchen.ReadUntilStateAsync(FamiliarState.Idle);
+        var prompt = string.Join('\n', app.Llm.LastPrompt!.SkipLast(1).Select(m => m.Content));
+        Assert.Contains("Count in the kitchen", prompt, StringComparison.Ordinal);
+        Assert.DoesNotContain("Count in the office", prompt, StringComparison.Ordinal);
+
+        static (string Text, bool Interrupted) End(List<SseEvent> events) =>
+            events.Single(e => e.Type == EventTypes.ReplyEnd).Payload<ReplyEndEvent>() is var end ? (end.Text, end.Interrupted) : default;
+    }
+
+    [Fact]
+    public async Task What_a_room_says_is_seen_in_the_accounts_chat_and_isnt_part_of_it()
+    {
+        await using var app = new FamiliarAppFactory(await postgres.CreateDatabaseAsync());
+        var owner = await SignedInAsync(app, "pi_box");
+        var kitchen = await AddAsync(app, owner, "Counter", "Kitchen");
+        await using var chat = await ListenAsync(owner);
+        await using var inKitchen = await ListenAsync(kitchen);
+
+        app.Llm.ThenCall("set_timer", """{"minutes": 10, "label": "pasta"}""").ThenSay("[joy:0.7] Ten minutes for the pasta.");
+        app.Stt.Transcript = "Ten minutes for the pasta";
+        await SayToAsync(kitchen);
+        await inKitchen.ReadUntilStateAsync(FamiliarState.Idle);
+
+        var seen = new List<SseEvent>();
+        while (seen.Count(e => e.Type == EventTypes.Room && e.Payload<RoomEvent>() is { Done: true }) < 2)
+        {
+            seen.Add(await chat.NextAsync());
+        }
+
+        // Only to be seen: nothing that would be said, or stop what's being said.
+        Assert.All(seen, e => Assert.Contains(e.Type, new[] { EventTypes.Room, EventTypes.Jobs }));
+        var shown = seen.Where(e => e.Type == EventTypes.Room).Select(e => e.Payload<RoomEvent>()).ToList();
+        Assert.All(shown, e => Assert.Equal("Kitchen", e.Message.Room));
+        Assert.Equal("Ten minutes for the pasta", shown[0].Message.Text);
+        Assert.Contains(shown, e => !e.Done && e.Message.Tools is [{ Tool: "set_timer", Running: true }]);
+        Assert.Equal("Ten minutes for the pasta.", shown[^1].Message.Text);
+        Assert.True(Assert.Single(shown[^1].Message.Tools!).Ok);
+
+        // And there again when it's opened later - for a client that says which room, and after what's typed there.
+        await owner.PostAsJsonAsync("/api/conversation/messages", new SendMessageRequest("Hello", null));
+        await chat.ReadUntilStateAsync(FamiliarState.Idle);
+        Assert.DoesNotContain("pasta", string.Join('\n', app.Llm.LastPrompt!.Where(m => m.Role != Familiar.Agent.Llm.ChatRole.System).Select(m => m.Content[(m.Content.LastIndexOf(')') + 1)..])), StringComparison.Ordinal);
+        Assert.Equal(2, (await HistoryAsync(owner, rooms: false)).Count);
+        var history = await HistoryAsync(owner, rooms: true);
+        Assert.Equal(["Kitchen", "Kitchen", null, null], history.Select(m => m.Room));
+        Assert.Equal(shown[^1].Message.Tools!.Single().Summary, Assert.Single(history[1].Tools!).Summary);
+
+        // Starting over clears the rooms from view too.
+        await owner.PostAsJsonAsync("/api/conversation/new", new { });
+        Assert.Empty(await HistoryAsync(owner, rooms: true));
+    }
+
+    [Fact]
+    public async Task Hearing_no_words_is_shown_as_that()
+    {
+        await using var app = new FamiliarAppFactory(await postgres.CreateDatabaseAsync());
+        var owner = await SignedInAsync(app, "pi_box");
+        var kitchen = await AddAsync(app, owner, "Kitchen", null);
+        await using var chat = await ListenAsync(owner);
+        app.Stt.Transcript = "";
+        Assert.Equal(HttpStatusCode.NoContent, (await SayToAsync(kitchen)).StatusCode);
+        var note = (await chat.ReadUntilAsync(EventTypes.Room))[^1].Payload<RoomEvent>();
+        Assert.Equal(("Kitchen", "(It was listening, and heard no words)", true), (note.Message.Room, note.Message.Text, note.Done));
+    }
+
+    [Fact]
+    public async Task An_announcement_is_said_everywhere_and_shown_once()
+    {
+        await using var app = new FamiliarAppFactory(await postgres.CreateDatabaseAsync());
+        var owner = await SignedInAsync(app, "pi_box");
+        var kitchen = await AddAsync(app, owner, "Kitchen", "Kitchen");
+        var office = await AddAsync(app, owner, "Office", "Office");
+        await using var chat = await ListenAsync(owner);
+        await using var inKitchen = await ListenAsync(kitchen);
+        await using var inOffice = await ListenAsync(office);
+        Guid accountId;
+        await using (var db = app.Services.GetRequiredService<IDbContextFactory<FamiliarDbContext>>().CreateDbContext())
+        {
+            accountId = (await db.Accounts.SingleAsync()).Id;
+        }
+
+        await app.Services.GetRequiredService<ConversationTurns>().AnnounceAsync(
+            new Announcement(accountId, "The pasta's done.", Familiar.Domain.Expression.Emotion.Joy, 0.7, null, new NotifyEvent(Guid.NewGuid(), NotifyKinds.Timer, "pasta", "The pasta's done.")), default);
+        foreach (var place in new[] { chat, inKitchen, inOffice })
+        {
+            var heard = await place.ReadUntilStateAsync(FamiliarState.Idle);
+            Assert.Equal([EventTypes.Notify, EventTypes.ReplyStart, EventTypes.ReplyEnd], heard.Select(e => e.Type).Where(t => t is EventTypes.Notify or EventTypes.ReplyStart or EventTypes.ReplyEnd));
+            Assert.Contains(heard, e => e.Type == EventTypes.Audio);
+        }
+
+        Assert.Equal("The pasta's done.", Assert.Single(await HistoryAsync(owner, rooms: true)).Text);
+
+        // And the kitchen can be asked about it.
+        await SayToAsync(kitchen);
+        await inKitchen.ReadUntilStateAsync(FamiliarState.Idle);
+        Assert.Contains(app.Llm.LastPrompt!, m => m.Content.Contains("The pasta's done.", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Whats_said_to_a_speaker_is_forgotten_after_a_week_and_not_remembered()
+    {
+        var clock = new SteppedClock();
+        await using var app = new FamiliarAppFactory(await postgres.CreateDatabaseAsync(), clock: clock);
+        var owner = await SignedInAsync(app, "pi_box");
+        var kitchen = await AddAsync(app, owner, "Kitchen", "Kitchen");
+        await using var inKitchen = await ListenAsync(kitchen);
+        await SayToAsync(kitchen);
+        await inKitchen.ReadUntilStateAsync(FamiliarState.Idle);
+
+        clock.Step(TimeSpan.FromHours(1));
+        app.Llm.JsonAnswers.Enqueue("""{"facts": ["A guest likes jam."]}""");
+        Assert.Equal(0, await app.Services.GetServices<Microsoft.Extensions.Hosting.IHostedService>().OfType<Memories.MemoryExtractor>().Single().PassAsync(default));
+
+        var store = app.Services.GetRequiredService<ConversationStore>();
+        await store.ForgetRoomsAsync(default);
+        Assert.Equal(2, (await HistoryAsync(owner, rooms: true)).Count);
+        clock.Step(ConversationStore.RoomsKept);
+        await store.ForgetRoomsAsync(default);
+        await using var db = app.Services.GetRequiredService<IDbContextFactory<FamiliarDbContext>>().CreateDbContext();
+        Assert.Empty(await db.Messages.ToListAsync());
+        Assert.Empty(await db.Conversations.Where(c => c.SpeakerId != null).ToListAsync());
     }
 
     [Fact]

@@ -7,6 +7,9 @@ public sealed class Conversation
 
     public Guid AccountId { get; init; }
 
+    /// <summary>The speaker in a room it's with; null for the one the account's phones and browsers share.</summary>
+    public Guid? SpeakerId { get; init; }
+
     public DateTimeOffset StartedAt { get; init; }
 
     public DateTimeOffset LastMessageAt { get; set; }

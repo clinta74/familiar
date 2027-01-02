@@ -357,15 +357,6 @@ public sealed partial class HomeAssistantTests(PostgresFixture postgres)
         Assert.DoesNotContain(app.Llm.LastPrompt!, m => m.Role == ChatRole.System && m.Content.Contains("speed 5 of 12", StringComparison.Ordinal));
     }
 
-    private sealed class SteppedClock : TimeProvider
-    {
-        private TimeSpan _ahead;
-
-        public void Step(TimeSpan by) => _ahead += by;
-
-        public override DateTimeOffset GetUtcNow() => base.GetUtcNow() + _ahead;
-    }
-
     [Fact]
     public async Task The_familiar_works_the_devices_exposed_to_assist()
     {

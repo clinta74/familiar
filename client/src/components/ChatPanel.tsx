@@ -218,15 +218,16 @@ export function ChatPanel({
             Say hello to {familiarName}{voice.handsFree.on ? ' — just talk.' : voice.available ? ' — type, or press the microphone and talk.' : '.'}
           </li>
         )}
-        {messages.map((m) => (
-          <li key={m.id} className={`bubble ${m.role}${m.streaming ? ' streaming' : ''}${m.text ? '' : ' tools-only'}`}>
+        {messages.map((m, i) => (
+          <li key={m.id} className={`bubble ${m.role}${m.streaming ? ' streaming' : ''}${m.text || m.streaming && m.room ? '' : ' tools-only'}${m.room ? ' in-room' : ''}`}>
+            {m.room && (m.role === 'user' || messages[i - 1]?.room !== m.room) && <span className="bubble-room">{m.room}</span>}
             {m.tools && m.tools.length > 0 && (
               <ul className="tool-chips" aria-label="What it did">
                 {m.tools.map((chip) => <Chip key={chip.callId} chip={chip} />)}
               </ul>
             )}
             {m.imageId && <img className="bubble-picture" src={pictureUrl(m.imageId)} alt="A picture you sent" loading="lazy" />}
-            {(m.text || (!m.tools?.length && !m.imageId)) && <span className="bubble-text">{m.text}{m.interrupted && '…'}</span>}
+            {(m.text || (!m.tools?.length && !m.imageId) || m.streaming && m.room) && <span className="bubble-text">{m.text}{m.interrupted && '…'}</span>}
             {m.links && m.links.length > 0 && <LinkCards links={m.links} />}
             {m.role === 'assistant' && m.emotion && emotionLabels[m.emotion] && !m.streaming && (
               <span className="bubble-meta">{emotionLabels[m.emotion]}</span>

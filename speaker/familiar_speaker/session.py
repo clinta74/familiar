@@ -41,8 +41,9 @@ class State(enum.Enum):
 
 class Session:
     """
-    The event stream is the whole account's (every phone's and browser's), so a reply is played here
-    only if it answers something said here, or is an announcement - a timer, a reminder, a hook.
+    The event stream is this speaker's own; servers before 0.3.44 sent the whole account's (every
+    phone's and browser's). So a reply is played here only if it answers something said here, or is
+    an announcement - a timer, a reminder, a hook.
     """
 
     def __init__(self, api: FamiliarApi, wake: WakeModel, speech: SpeechModel, player: Player,

@@ -52,6 +52,8 @@ internal sealed class ConversationConfiguration : IEntityTypeConfiguration<Conve
 
         builder.HasOne<Account>().WithMany().HasForeignKey(c => c.AccountId).OnDelete(DeleteBehavior.Cascade);
 
+        builder.HasOne<Domain.Speakers.Speaker>().WithMany().HasForeignKey(c => c.SpeakerId).OnDelete(DeleteBehavior.Cascade);
+
         // "The current conversation" is the most recently active one.
         builder.HasIndex(c => new { c.AccountId, c.LastMessageAt }).IsDescending(false, true);
 

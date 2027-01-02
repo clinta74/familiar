@@ -69,12 +69,45 @@ public sealed partial class HomeTool(HomeAssistant home, HomeAssistantLink link)
                 return await RefreshAsync(ct);
             }
 
-            return check ? await CheckAsync(text, ct) : await DoAsync(text, ct);
+            return check ? await CheckAsync(text, ct) : await DoHereAsync(context, text, ct);
         }
         catch (HomeAssistantException exception)
         {
             return ToolResult.Failure($"{exception.Message} Tell the user it didn't work.", "Home Assistant didn't answer");
         }
+    }
+
+    /// <summary>As meant where it was said: to a speaker in the living room, "the lights" are the living room's.</summary>
+    private async Task<ToolResult> DoHereAsync(ToolContext context, string? command, CancellationToken ct)
+    {
+        var meant = string.IsNullOrEmpty(command) ? null : HomeRooms.Here(command, context.Asked, context.Through?.Room, _devices);
+        if (meant?.Problem is { } problem)
+        {
+            return ToolResult.Failure(problem, "Which one?");
+        }
+
+        if (meant is null || meant.Commands.Count == 1)
+        {
+            var did = await DoAsync(meant?.Commands[0] ?? command, ct);
+            // Seen later in the account's chat, "Turned on the lights" doesn't say whose: what was sent does.
+            return context.Through is null || meant is null || !did.Ok ? did : did with { Summary = $"{did.Summary} (“{meant.Commands[0]}”)" };
+        }
+
+        // One each for several of them: what worked is said too, if one doesn't.
+        var said = new List<string>();
+        foreach (var one in meant.Commands)
+        {
+            var result = await DoAsync(one, ct);
+            if (!result.Ok)
+            {
+                result.Data["already_done"] = string.Join("; ", said);
+                return result;
+            }
+
+            said.Add(one);
+        }
+
+        return ToolResult.Success(new JsonObject { ["ok"] = true, ["done"] = new JsonArray([.. said.Select(s => JsonValue.Create(s))]) }, $"Home: “{string.Join("”, “", said)}”");
     }
 
     private async Task<ToolResult> DoAsync(string? command, CancellationToken ct)

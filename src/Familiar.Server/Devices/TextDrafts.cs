@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Text.RegularExpressions;
+using Familiar.Server.Conversation;
 
 namespace Familiar.Server.Devices;
 
@@ -7,7 +8,8 @@ namespace Familiar.Server.Devices;
 /// Texts read back to the user and waiting for their yes (BACKLOG item 39): a phone that can send
 /// texts itself sends one only once the user has heard who it's to and what it says, and said yes in
 /// their very next message - checked here, in code, not left to the model. The yes sends what was
-/// read back, whatever the model asks for then. One per account; in memory, since one waiting
+/// read back, whatever the model asks for then. One for each place, so a yes in another room is
+/// about something else; in memory, since one waiting
 /// across a restart is long past its moment.
 /// </summary>
 public sealed partial class TextDrafts(TimeProvider clock)
@@ -15,36 +17,36 @@ public sealed partial class TextDrafts(TimeProvider clock)
     /// <summary>How long a read-back text waits for its yes.</summary>
     public static readonly TimeSpan Wait = TimeSpan.FromMinutes(3);
 
-    private readonly ConcurrentDictionary<Guid, TextDraft> _drafts = new();
+    private readonly ConcurrentDictionary<Place, TextDraft> _drafts = new();
 
     /// <summary>A text has been read back: it waits for the next thing the user says.</summary>
-    public void Hold(Guid accountId, string to, string name, string message) =>
-        _drafts[accountId] = new TextDraft(to, name, message, clock.GetUtcNow(), null);
+    public void Hold(Place place, string to, string name, string message) =>
+        _drafts[place] = new TextDraft(to, name, message, clock.GetUtcNow(), null);
 
     /// <summary>
     /// The user said something (<paramref name="said"/>, the turn <paramref name="replyId"/> answers):
     /// a plain yes approves the text waiting for that turn alone; anything else drops it. Null for
     /// words that aren't the user's own (a picture's).
     /// </summary>
-    public void Heard(Guid accountId, Guid replyId, string? said)
+    public void Heard(Place place, Guid replyId, string? said)
     {
-        if (!_drafts.TryRemove(accountId, out var draft))
+        if (!_drafts.TryRemove(place, out var draft))
         {
             return;
         }
 
         if (draft.ApprovedFor is null && said is not null && IsYes(said) && clock.GetUtcNow() - draft.At <= Wait)
         {
-            _drafts[accountId] = draft with { ApprovedFor = replyId };
+            _drafts[place] = draft with { ApprovedFor = replyId };
         }
     }
 
     /// <summary>The text the user said yes to, if it's this turn they said it in.</summary>
-    public TextDraft? Approved(Guid accountId, Guid replyId) =>
-        _drafts.TryGetValue(accountId, out var draft) && draft.ApprovedFor == replyId ? draft : null;
+    public TextDraft? Approved(Place place, Guid replyId) =>
+        _drafts.TryGetValue(place, out var draft) && draft.ApprovedFor == replyId ? draft : null;
 
     /// <summary>Sent (or given up): nothing waits any more.</summary>
-    public void Done(Guid accountId) => _drafts.TryRemove(accountId, out _);
+    public void Done(Place place) => _drafts.TryRemove(place, out _);
 
     /// <summary>
     /// "Yes", "yeah, send it", "OK please", "go ahead": a short yes and nothing else. "Yes, but say

@@ -20,8 +20,22 @@ public sealed record ToolStartedEvent(Guid ReplyId, string CallId, string Tool);
 
 public sealed record ToolFinishedEvent(Guid ReplyId, string CallId, string Tool, bool Ok, string? Summary);
 
+/// <summary>Something the familiar did for a reply, as the chat shows it.</summary>
+/// <param name="CallId">The call.</param>
+/// <param name="Tool">The tool's name.</param>
+/// <param name="Running">It's still at it.</param>
+/// <param name="Ok">It worked.</param>
+/// <param name="Summary">What it did: "Timer: pasta, 10 minutes".</param>
+public sealed record ToolUseView(string CallId, string Tool, bool Running, bool Ok, string? Summary);
+
 /// <summary>A confirmation request was answered (by any device), so the others can put theirs away.</summary>
 public sealed record ToolConfirmedEvent(string CallId, bool Approved);
+
+/// <summary>Where a tool was asked for.</summary>
+public static class ToolContextPlace
+{
+    public static Place Place(this ToolContext context) => new(context.AccountId, context.Through?.SpeakerId);
+}
 
 /// <summary>
 /// Confirmations in flight: a turn waits here while the user decides (PLAN.md §6.1). Answered from
@@ -31,15 +45,16 @@ public sealed partial class ToolConfirmations(ConversationHub hub, TimeProvider 
 {
     public static readonly TimeSpan Timeout = TimeSpan.FromSeconds(60);
 
-    private readonly ConcurrentDictionary<(Guid Account, string CallId), TaskCompletionSource<bool>> _pending = new();
+    private readonly ConcurrentDictionary<(Guid Account, string CallId), (Place Place, TaskCompletionSource<bool> Answer)> _pending = new();
 
     public async Task<bool> AskAsync(ToolContext context, ToolCall call, string description, CancellationToken ct)
     {
         var answer = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var key = (context.AccountId, call.Id);
-        _pending[key] = answer;
+        var place = context.Place();
+        _pending[key] = (place, answer);
 
-        var channel = hub.For(context.AccountId);
+        var channel = hub.For(place);
         channel.Publish(EventTypes.ToolConfirm,
             new ToolConfirmEvent(context.ReplyId, call.Id, call.Name, description, clock.GetUtcNow() + Timeout));
 
@@ -58,9 +73,9 @@ public sealed partial class ToolConfirmations(ConversationHub hub, TimeProvider 
         }
     }
 
-    /// <summary>The question waiting for this account's answer, the newest if more than one; null if none.</summary>
-    public string? Waiting(Guid accountId) =>
-        _pending.Keys.Where(k => k.Account == accountId).Select(k => k.CallId).Order(StringComparer.Ordinal).LastOrDefault();
+    /// <summary>The question waiting for an answer here, the newest if more than one; null if none.</summary>
+    public string? Waiting(Place place) =>
+        _pending.Where(p => p.Value.Place == place).Select(p => p.Key.CallId).Order(StringComparer.Ordinal).LastOrDefault();
 
     /// <summary>
     /// A plain yes or no, said or typed while a question waits (BACKLOG item 44): the answer, as if
@@ -76,13 +91,13 @@ public sealed partial class ToolConfirmations(ConversationHub hub, TimeProvider 
     /// <summary>False when there's no such question waiting (already answered, or expired).</summary>
     public bool Answer(Guid accountId, string callId, bool approve)
     {
-        if (!_pending.TryRemove((accountId, callId), out var answer))
+        if (!_pending.TryRemove((accountId, callId), out var asked))
         {
             return false;
         }
 
-        answer.TrySetResult(approve);
-        hub.For(accountId).Publish(EventTypes.ToolConfirmed, new ToolConfirmedEvent(callId, approve));
+        asked.Answer.TrySetResult(approve);
+        hub.For(asked.Place).Publish(EventTypes.ToolConfirmed, new ToolConfirmedEvent(callId, approve));
         return true;
     }
 }
@@ -236,6 +251,7 @@ public sealed partial class ToolExecutor(
             Risk = risk,
             Arguments = call.Arguments.ToJsonString(),
             Result = result.Data.ToJsonString(),
+            Summary = result.Summary is { Length: > ToolInvocation.MaxSummary } text ? text[..ToolInvocation.MaxSummary] : result.Summary,
             Outcome = outcome,
             Approved = approved,
             DurationMs = elapsed,

@@ -174,9 +174,12 @@ public sealed partial class HomeAssistant(
     [LoggerMessage(Level = LogLevel.Warning, Message = "Couldn't refresh the devices from Home Assistant")]
     private partial void LogRefreshFailed(Exception exception);
 
-    /// <summary>What to tell the model of the devices a message is about (<see cref="HomeMentions"/>); null if none.</summary>
-    public async Task<string?> NoteAsync(Guid accountId, string said, CancellationToken ct) =>
-        await LinkAsync(accountId, ct) is { } link ? HomeMentions.Note(said, DevicesOf(link)) : null;
+    /// <summary>
+    /// What to tell the model of the devices a message is about (<see cref="HomeMentions"/>), or of those
+    /// in the room it was said in (<see cref="HomeRooms"/>); null if none.
+    /// </summary>
+    public async Task<string?> NoteAsync(Guid accountId, string said, string? room, CancellationToken ct) =>
+        await LinkAsync(accountId, ct) is { } link ? HomeRooms.Note(said, room, DevicesOf(link)) ?? HomeMentions.Note(said, DevicesOf(link)) : null;
 
     /// <summary>The <c>home</c> tool, for an account that's connected Home Assistant, and <c>set_lights</c> if it has any.</summary>
     public async Task<IReadOnlyList<ITool>> ToolsForAsync(Guid accountId, CancellationToken ct) =>

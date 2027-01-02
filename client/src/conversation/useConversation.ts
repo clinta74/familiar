@@ -7,6 +7,7 @@ import type {
   AudioEvent,
   ErrorEvent,
   ReplyTruncatedEvent,
+  RoomEvent,
   ExpressionEvent,
   GestureEvent,
   SoundEffect,
@@ -105,6 +106,8 @@ export function useConversation(handlers: ConversationHandlers, options: { speak
     });
     on<StateEvent>('state', ({ state }) => dispatch({ type: 'state', state }));
     on<MessageView>('message', (message) => dispatch({ type: 'message', message }));
+    // Said to a speaker in a room: shown here, and nothing else - it's being said there.
+    on<RoomEvent>('room', (event) => dispatch({ type: 'room', event }));
     on<ReplyStartEvent>('reply.start', ({ id }) => {
       dispatch({ type: 'replyStart', id });
       handlersRef.current.onReplyStart?.(id);

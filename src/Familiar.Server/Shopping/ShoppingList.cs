@@ -255,7 +255,7 @@ public sealed class ShoppingList(IDbContextFactory<FamiliarDbContext> db, Conver
             .ToListAsync(ct);
         foreach (var id in sharing.Count > 0 ? sharing : [accountId])
         {
-            hub.For(id).Publish(EventTypes.Shopping, new ShoppingEvent(await ViewAsync(id, ct)));
+            hub.Publish(id, EventTypes.Shopping, new ShoppingEvent(await ViewAsync(id, ct)));
         }
     }
 

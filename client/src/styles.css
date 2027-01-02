@@ -601,6 +601,23 @@ button.link:hover:not(:disabled) {
   border-bottom-left-radius: 5px;
 }
 
+/* Said to a speaker in a room, and shown here to be followed: not part of this conversation, so quieter than it. */
+.bubble.in-room.user {
+  background: none;
+  color: var(--text);
+  border: 1px solid var(--accent);
+}
+
+.bubble.in-room.assistant {
+  border-style: dashed;
+}
+
+.bubble-room {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
 .bubble.streaming .bubble-text::after {
   content: '▍';
   margin-left: 1px;

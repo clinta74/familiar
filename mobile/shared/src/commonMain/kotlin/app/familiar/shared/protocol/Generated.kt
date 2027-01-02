@@ -674,15 +674,28 @@ object MessageRole {
 /** A stored message, as both the history endpoint and the message event show it. */
 @Serializable
 data class MessageView(
+    /** The message. */
     val id: String,
+    /** Who said it. */
     val role: String,
+    /** What they said. */
     val text: String,
+    /** A reply's emotion. */
     val emotion: String? = null,
+    /** How strongly, 0-1. */
     val intensity: Double? = null,
+    /** The user cut it off. */
     val interrupted: Boolean,
+    /** When. */
     val createdAt: String,
+    /** Pages it handed over. */
     val links: List<LinkView>? = null,
+    /** A picture sent with it. */
     val imageId: String? = null,
+    /** Where, for one said to a speaker or by it: its room, or the speaker's name. */
+    val room: String? = null,
+    /** For those, what was done for the reply. */
+    val tools: List<ToolUseView>? = null,
 )
 
 @Serializable
@@ -854,6 +867,18 @@ data class ReplyTruncatedEvent(
 data class ResetPasswordRequest(
     /** The new password. */
     val password: String? = null,
+)
+
+/**
+ * A message said to a speaker, or its reply as far as it's got: each event about one takes the
+ * place of the last.
+ */
+@Serializable
+data class RoomEvent(
+    /** The message, with the room it was in and what was done for it. */
+    val message: MessageView,
+    /** Nothing more is coming of it. */
+    val done: Boolean,
 )
 
 @Serializable
@@ -1130,6 +1155,21 @@ data class ToolStartedEvent(
     val tool: String,
 )
 
+/** Something the familiar did for a reply, as the chat shows it. */
+@Serializable
+data class ToolUseView(
+    /** The call. */
+    val callId: String,
+    /** The tool's name. */
+    val tool: String,
+    /** It's still at it. */
+    val running: Boolean,
+    /** It worked. */
+    val ok: Boolean,
+    /** What it did: "Timer: pasta, 10 minutes". */
+    val summary: String? = null,
+)
+
 @Serializable
 data class UnsubscribeRequest(
     /** The subscription to remove. */
@@ -1235,6 +1275,7 @@ object EventTypes {
     const val TOOL_CONFIRM = "tool.confirm"
     const val TOOL_CONFIRMED = "tool.confirmed"
     const val TOOL_INVOKE = "tool.invoke"
+    const val ROOM = "room"
     const val JOBS = "jobs"
     const val SHOPPING = "shopping"
     const val NOTIFY = "notify"

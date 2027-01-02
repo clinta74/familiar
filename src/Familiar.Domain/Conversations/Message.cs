@@ -47,5 +47,11 @@ public sealed class Message
     /// </summary>
     public string? PromptText { get; set; }
 
+    /// <summary>
+    /// For a timer, reminder or message a speaker said too: the one in the account's own conversation
+    /// that it's the same as. Everywhere has it, so that anywhere can be asked about it, and it's shown once.
+    /// </summary>
+    public Guid? CopyOf { get; init; }
+
     public DateTimeOffset CreatedAt { get; init; }
 }

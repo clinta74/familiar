@@ -75,6 +75,10 @@
       "constant": "ToolInvoke",
       "payload": "ToolInvokeEvent"
     },
+    "room": {
+      "constant": "Room",
+      "payload": "RoomEvent"
+    },
     "jobs": {
       "constant": "Jobs",
       "payload": "JobsEvent"
@@ -1896,16 +1900,20 @@
       "type": "object",
       "properties": {
         "id": {
+          "description": "The message.",
           "type": "string",
           "format": "uuid"
         },
         "role": {
+          "description": "Who said it.",
           "$ref": "#/$defs/MessageRole"
         },
         "text": {
+          "description": "What they said.",
           "type": "string"
         },
         "emotion": {
+          "description": "A reply's emotion.",
           "anyOf": [
             {
               "$ref": "#/$defs/Emotion"
@@ -1916,19 +1924,23 @@
           ]
         },
         "intensity": {
+          "description": "How strongly, 0-1.",
           "type": [
             "number",
             "null"
           ]
         },
         "interrupted": {
+          "description": "The user cut it off.",
           "type": "boolean"
         },
         "createdAt": {
+          "description": "When.",
           "type": "string",
           "format": "date-time"
         },
         "links": {
+          "description": "Pages it handed over.",
           "type": [
             "array",
             "null"
@@ -1939,11 +1951,31 @@
           "default": null
         },
         "imageId": {
+          "description": "A picture sent with it.",
           "type": [
             "string",
             "null"
           ],
           "format": "uuid",
+          "default": null
+        },
+        "room": {
+          "description": "Where, for one said to a speaker or by it: its room, or the speaker's name.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "tools": {
+          "description": "For those, what was done for the reply.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/$defs/ToolUseView"
+          },
           "default": null
         }
       },
@@ -2373,6 +2405,24 @@
       },
       "required": [
         "password"
+      ]
+    },
+    "RoomEvent": {
+      "description": "A message said to a speaker, or its reply as far as it's got: each event about one takes the place of the last.",
+      "type": "object",
+      "properties": {
+        "message": {
+          "description": "The message, with the room it was in and what was done for it.",
+          "$ref": "#/$defs/MessageView"
+        },
+        "done": {
+          "description": "Nothing more is coming of it.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "message",
+        "done"
       ]
     },
     "SendMessageRequest": {
@@ -3104,6 +3154,42 @@
         "replyId",
         "callId",
         "tool"
+      ]
+    },
+    "ToolUseView": {
+      "description": "Something the familiar did for a reply, as the chat shows it.",
+      "type": "object",
+      "properties": {
+        "callId": {
+          "description": "The call.",
+          "type": "string"
+        },
+        "tool": {
+          "description": "The tool's name.",
+          "type": "string"
+        },
+        "running": {
+          "description": "It's still at it.",
+          "type": "boolean"
+        },
+        "ok": {
+          "description": "It worked.",
+          "type": "boolean"
+        },
+        "summary": {
+          "description": "What it did: \"Timer: pasta, 10 minutes\".",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "callId",
+        "tool",
+        "running",
+        "ok",
+        "summary"
       ]
     },
     "UnsubscribeRequest": {

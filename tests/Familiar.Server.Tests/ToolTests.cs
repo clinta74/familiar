@@ -517,6 +517,23 @@ public sealed class TurnRunnerToolTests
     }
 
     [Fact]
+    public async Task A_reply_with_nothing_in_it_is_asked_for_once_more()
+    {
+        static Task<TurnResult> Run(FakeLlm llm, CountingExecutor executor) => new TurnRunner(llm).RunAsync([], _ => ValueTask.CompletedTask, default,
+            executor, new ToolContext(Guid.NewGuid(), Guid.NewGuid(), TimeZoneInfo.Utc, DateTimeOffset.UtcNow));
+
+        var executor = new CountingExecutor();
+        var second = new FakeLlm().ThenSay().ThenCall("list_scheduled", "{}").ThenSay("[joy:0.5] Nothing's running.");
+        Assert.Equal("Nothing's running.", (await Run(second, executor)).Text);
+        Assert.Equal(1, executor.Calls);
+
+        // Twice is enough: it isn't asked until the rounds run out.
+        var never = new FakeLlm().ThenSay().ThenSay().ThenSay("Too late.");
+        Assert.Equal("", (await Run(never, executor)).Text);
+        Assert.Single(never.Rounds);
+    }
+
+    [Fact]
     public async Task What_it_says_again_after_a_tool_is_said_once()
     {
         const string Said = "[joy:0.5] I'd be happy to help with that, Clint! I've set a reminder for you every Thursday night at 6:30 PM to take the trash out to the curb.";

@@ -344,12 +344,19 @@ namespace Familiar.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("memory_checked_at");
 
+                    b.Property<Guid?>("SpeakerId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("speaker_id");
+
                     b.Property<DateTimeOffset>("StartedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("started_at");
 
                     b.HasKey("Id")
                         .HasName("pk_conversations");
+
+                    b.HasIndex("SpeakerId")
+                        .HasDatabaseName("ix_conversations_speaker_id");
 
                     b.HasIndex("AccountId", "LastMessageAt")
                         .IsDescending(false, true)
@@ -374,6 +381,10 @@ namespace Familiar.Persistence.Migrations
                     b.Property<Guid>("ConversationId")
                         .HasColumnType("uuid")
                         .HasColumnName("conversation_id");
+
+                    b.Property<Guid?>("CopyOf")
+                        .HasColumnType("uuid")
+                        .HasColumnName("copy_of");
 
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
@@ -1494,6 +1505,11 @@ namespace Familiar.Persistence.Migrations
                         .HasColumnType("character varying(16)")
                         .HasColumnName("risk");
 
+                    b.Property<string>("Summary")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("summary");
+
                     b.Property<string>("Tool")
                         .IsRequired()
                         .HasMaxLength(64)
@@ -1639,6 +1655,12 @@ namespace Familiar.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired()
                         .HasConstraintName("fk_conversations_accounts_account_id");
+
+                    b.HasOne("Familiar.Domain.Speakers.Speaker", null)
+                        .WithMany()
+                        .HasForeignKey("SpeakerId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .HasConstraintName("fk_conversations_speakers_speaker_id");
                 });
 
             modelBuilder.Entity("Familiar.Domain.Conversations.Message", b =>

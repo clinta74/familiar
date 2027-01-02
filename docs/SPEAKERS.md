@@ -1,6 +1,6 @@
 # Familiar — Speakers in the home
 
-**Status: part A built (2027-01-01), to be tried on the Pi in use. B to E to come.** How several speakers work as one home: one account they all belong to,
+**Status: parts A (2027-01-01) and B (2027-01-02) built; B is still to be tried on the Pi in use. C to E to come.** How several speakers work as one home: one account they all belong to,
 each in its room, looked after together from Settings. The hardware, households and why there's a
 speaker at all are in [DEVICES.md](DEVICES.md); the program that runs on the Pi is in
 [speaker/](../speaker/README.md).
@@ -100,25 +100,33 @@ gives a code that brings one back with its settings.
 
 ## 5. A conversation for each speaker
 
-Today `ConversationHub` has a channel for each account: one stream of events, one turn at a time, and a new
-message stops the reply in progress. That becomes a channel for each **place**: an account's phones and
-browsers share one, as now, and each speaker has its own.
+`ConversationHub` has a channel for each **place**: an account's phones and browsers share one, and each
+speaker has its own. Each is one stream of events and one turn at a time, and a new message there stops the
+reply in progress there.
 
-- `Conversation` gains the speaker it's with (null for phones and browsers). "The current conversation" is
+- `Conversation` has the speaker it's with (null for phones and browsers). "The current conversation" is
   the place's.
-- A turn, its reply, its clips and its interruption stay in their place. Timers, the shopping list and
-  other things of the account's go to every place.
+- A turn, its reply, its clips, its questions and its interruption stay in their place. Timers going off,
+  messages and announcements are said in every place, each when nobody's talking there; changes to the timers
+  and the shopping list are told to every place.
 - The model answers one at a time, so two rooms at once means the second waits a little. It isn't cut off.
-- Speakers' conversations are deleted after 7 days, and the pass that picks out facts to remember skips them: guests
+- What's said to speakers is deleted after 7 days, and the pass that picks out facts to remember skips it: guests
   haven't agreed to it. "Remember that the bins go out on Tuesday" still works.
-- The prompt is told it's a speaker with no screen, and which room: short answers, no links. (The room is, now.)
+- The prompt is told which room it is and that there's no screen: a sentence or two, no links or lists.
 - It calls whoever's there what Settings says it calls them ("Family"), or else the household's name for the account.
   Not the speaker's name: told both, the model used both.
+
+**Seeing what the rooms say.** A speaker can't show what it heard, so the account's own chat on the website does:
+each thing said to a speaker and its reply, with the room, and what it did (the same chips as anywhere). It comes as it
+happens (the `room` event) and is there when the page is opened later (`GET /api/conversation/messages?rooms=true`).
+It's only to be seen: not said aloud there, not part of that conversation, and it interrupts nothing. Waking and
+hearing no words is shown too, as that's what a false wake looks like. "New conversation" clears the rooms from view.
+To see it, sign in to the website as the speakers' account.
 
 ## 6. "The lights" means this room's
 
 The home tool hands plain commands to Home Assistant's Assist. Home Assistant knows a room only for its own
-voice devices, so Familiar puts the room in the words:
+voice devices, so Familiar puts the room in the words (`HomeRooms`):
 
 | Said in the living room | Sent |
 |---|---|
@@ -127,7 +135,9 @@ voice devices, so Familiar puts the room in the words:
 | "Turn off the kitchen light" | as said: a room is named |
 | "Turn on the bedside lamp" | as said: that's a device's name, wherever it is |
 | "Turn off all the lights", "…everywhere" | as said: the whole house |
-| "Turn on the fan", and there isn't one here | nothing yet: it says so, and asks which |
+| "Turn on the fan", and there isn't one here, or there are two | nothing yet: it says so, and asks which |
+| "Turn on the overhead lights", and the kitchen has some too | this room's |
+| "Turn on the lights in the garage", and there's no garage in the list | as said: it isn't here |
 
 It's done in code, from the words and the device list, not left to the model. The model is told the room as well,
 for "is it warm in here?". Set from a phone or browser, nothing changes: those aren't in a room.

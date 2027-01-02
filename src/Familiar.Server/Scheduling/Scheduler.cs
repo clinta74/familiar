@@ -78,7 +78,7 @@ public sealed class Scheduler(SchedulerStore store, SchedulerSignal signal, Conv
     public async Task PublishListAsync(Guid accountId, CancellationToken ct)
     {
         var pending = await store.PendingAsync(accountId, null, ct);
-        hub.For(accountId).Publish(EventTypes.Jobs, new JobsEvent([.. pending.Select(JobView.From)]));
+        hub.Publish(accountId, EventTypes.Jobs, new JobsEvent([.. pending.Select(JobView.From)]));
     }
 }
 

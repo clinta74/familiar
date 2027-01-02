@@ -6,6 +6,7 @@ import type {
   MessageView,
   ReadyEvent,
   ReplyEndEvent,
+  RoomEvent,
   ShoppingItemView,
   ToolConfirmEvent,
   ToolFinishedEvent,
@@ -36,6 +37,8 @@ export interface ChatMessage {
   links?: LinkView[];
   /** A picture sent with the message (BACKLOG item 35). */
   imageId?: string;
+  /** Said to a speaker, or by it: where that is. Only shown here; it isn't part of this conversation. */
+  room?: string;
 }
 
 export type Connection = 'connecting' | 'open' | 'reconnecting';
@@ -76,6 +79,7 @@ export type ConversationAction =
   | { type: 'history'; messages: MessageView[] }
   | { type: 'state'; state: FamiliarState }
   | { type: 'message'; message: MessageView }
+  | { type: 'room'; event: RoomEvent }
   | { type: 'replyStart'; id: string }
   | { type: 'replyDelta'; id: string; text: string }
   | { type: 'replyEnd'; end: ReplyEndEvent }
@@ -98,6 +102,8 @@ function fromView(view: MessageView): ChatMessage {
     interrupted: view.interrupted || undefined,
     links: view.links?.length ? view.links : undefined,
     imageId: view.imageId ?? undefined,
+    room: view.room ?? undefined,
+    tools: view.tools?.length ? view.tools : undefined,
   };
 }
 
@@ -151,8 +157,9 @@ export function conversationReducer(state: ConversationState, action: Conversati
       return {
         ...state,
         // Idle means nothing more is coming: a reply that only ran a tool and said nothing is done.
-        messages: action.state === 'idle' && state.messages.some((m) => m.streaming)
-          ? state.messages.map((m) => (m.streaming ? { ...m, streaming: false } : m))
+        // (Here, that is: a reply in a room says itself when it's done.)
+        messages: action.state === 'idle' && state.messages.some((m) => m.streaming && !m.room)
+          ? state.messages.map((m) => (m.streaming && !m.room ? { ...m, streaming: false } : m))
           : state.messages,
         state: action.state,
         modelAvailable: action.state === 'resting' ? false : action.state === 'speaking' ? true : state.modelAvailable,
@@ -162,6 +169,18 @@ export function conversationReducer(state: ConversationState, action: Conversati
     case 'message':
       if (state.messages.some((m) => m.id === action.message.id)) return state;
       return { ...state, messages: [...state.messages, fromView(action.message)] };
+
+    case 'room': {
+      const { message, done } = action.event;
+      const seen: ChatMessage = { ...fromView(message), streaming: done ? undefined : true };
+      // Cut off before it said or did anything: there's nothing to show.
+      const messages = done && !seen.text && !seen.tools
+        ? state.messages.filter((m) => m.id !== seen.id)
+        : state.messages.some((m) => m.id === seen.id)
+          ? state.messages.map((m) => (m.id === seen.id ? seen : m))
+          : [...state.messages, seen];
+      return { ...state, messages };
+    }
 
     case 'replyStart':
       if (state.messages.some((m) => m.id === action.id)) return state;

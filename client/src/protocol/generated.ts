@@ -564,15 +564,28 @@ export type MessageRole = 'user' | 'assistant';
 
 /** A stored message, as both the history endpoint and the message event show it. */
 export interface MessageView {
+  /** The message. */
   id: string;
+  /** Who said it. */
   role: MessageRole;
+  /** What they said. */
   text: string;
+  /** A reply's emotion. */
   emotion: Emotion | null;
+  /** How strongly, 0-1. */
   intensity: number | null;
+  /** The user cut it off. */
   interrupted: boolean;
+  /** When. */
   createdAt: string;
+  /** Pages it handed over. */
   links?: LinkView[] | null;
+  /** A picture sent with it. */
   imageId?: string | null;
+  /** Where, for one said to a speaker or by it: its room, or the speaker's name. */
+  room?: string | null;
+  /** For those, what was done for the reply. */
+  tools?: ToolUseView[] | null;
 }
 
 export interface NameRequest {
@@ -727,6 +740,17 @@ export interface ReplyTruncatedEvent {
 export interface ResetPasswordRequest {
   /** The new password. */
   password: string | null;
+}
+
+/**
+ * A message said to a speaker, or its reply as far as it's got: each event about one takes the
+ * place of the last.
+ */
+export interface RoomEvent {
+  /** The message, with the room it was in and what was done for it. */
+  message: MessageView;
+  /** Nothing more is coming of it. */
+  done: boolean;
 }
 
 export interface SendMessageRequest {
@@ -968,6 +992,20 @@ export interface ToolStartedEvent {
   tool: string;
 }
 
+/** Something the familiar did for a reply, as the chat shows it. */
+export interface ToolUseView {
+  /** The call. */
+  callId: string;
+  /** The tool's name. */
+  tool: string;
+  /** It's still at it. */
+  running: boolean;
+  /** It worked. */
+  ok: boolean;
+  /** What it did: "Timer: pasta, 10 minutes". */
+  summary: string | null;
+}
+
 export interface UnsubscribeRequest {
   /** The subscription to remove. */
   endpoint: string | null;
@@ -1064,6 +1102,7 @@ export interface EventPayloads {
   'tool.confirm': ToolConfirmEvent;
   'tool.confirmed': ToolConfirmedEvent;
   'tool.invoke': ToolInvokeEvent;
+  'room': RoomEvent;
   'jobs': JobsEvent;
   'shopping': ShoppingEvent;
   'notify': NotifyEvent;
@@ -1094,6 +1133,7 @@ export const EventTypes = {
   ToolConfirm: 'tool.confirm',
   ToolConfirmed: 'tool.confirmed',
   ToolInvoke: 'tool.invoke',
+  Room: 'room',
   Jobs: 'jobs',
   Shopping: 'shopping',
   Notify: 'notify',

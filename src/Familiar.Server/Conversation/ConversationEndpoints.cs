@@ -80,6 +80,7 @@ public static class ConversationEndpoints
         CancellationToken ct)
     {
         var accountId = http.User.AccountId()!.Value;
+        var place = PlaceOf(http);
 
         // A phone says what it can do for the familiar while it's connected (PLAN.md §6.1); a browser
         // may offer where it is, and nothing else (BACKLOG item 24).
@@ -103,7 +104,7 @@ public static class ConversationEndpoints
         http.Features.Get<IHttpResponseBodyFeature>()?.DisableBuffering();
 
         var lastEventId = http.Request.Headers["Last-Event-ID"].ToString();
-        using var subscription = hub.For(accountId).Subscribe(lastEventId);
+        using var subscription = hub.For(place).Subscribe(lastEventId);
 
         try
         {
@@ -145,7 +146,7 @@ public static class ConversationEndpoints
             // greeting itself still waits for a quiet spell (GreetingGap). Its events arrive on this
             // stream like any other. A speaker in a room asks for none (`greet=false`, docs/DEVICES.md):
             // it connecting is it being plugged in, not somebody coming back.
-            if (greet != false && (string.IsNullOrEmpty(lastEventId) || back == true) && model.Result)
+            if (greet != false && place.SpeakerId is null && (string.IsNullOrEmpty(lastEventId) || back == true) && model.Result)
             {
                 _ = turns.GreetAsync(accountId, Zone(timeZone), speak ?? false, CancellationToken.None);
             }
@@ -180,11 +181,20 @@ public static class ConversationEndpoints
         }
     }
 
-    private static async Task<IResult> HistoryAsync(HttpContext http, ConversationStore store, int? limit, CancellationToken ct)
+    private static async Task<IResult> HistoryAsync(HttpContext http, ConversationStore store, int? limit, bool? rooms, CancellationToken ct)
     {
-        var messages = await store.RecentAsync(http.User.AccountId()!.Value, Math.Clamp(limit ?? 50, 1, MaxHistory), ct);
-        return TypedResults.Ok(messages.Select(MessageView.From).ToList());
+        var accountId = http.User.AccountId()!.Value;
+        var most = Math.Clamp(limit ?? 50, 1, MaxHistory);
+        var messages = (await store.RecentAsync(accountId, most, ct)).Select(MessageView.From).ToList();
+        // What's said in the rooms only for a client that asks, and so says which room: as many again,
+        // so a busy kitchen doesn't push out what was typed here.
+        return TypedResults.Ok(rooms == true
+            ? [.. messages.Concat(await store.RoomMessagesAsync(accountId, most, ct)).OrderBy(m => m.CreatedAt).ThenBy(m => m.Id)]
+            : messages);
     }
+
+    /// <summary>The conversation a request is about: a speaker's own, or the one phones and browsers share.</summary>
+    private static Place PlaceOf(HttpContext http) => new(http.User.AccountId()!.Value, http.User.SpeakerId());
 
     /// <summary>Where a request came from: the phone's device id, or a browser.</summary>
     private static string From(HttpContext http) => http.User.DeviceId()?.ToString() ?? DeviceCapabilities.FromBrowser;
@@ -282,7 +292,7 @@ public static class ConversationEndpoints
 
         try
         {
-            var message = await turns.SubmitSpokenAsync(http.User.AccountId()!.Value, buffer.ToArray(), contentType, Zone(timeZone), ct, From(http), overReply);
+            var message = await turns.SubmitSpokenAsync(PlaceOf(http), buffer.ToArray(), contentType, Zone(timeZone), ct, From(http), overReply);
             return message is null
                 ? TypedResults.NoContent()
                 : TypedResults.Accepted((string?)null, MessageView.From(message));
@@ -305,7 +315,7 @@ public static class ConversationEndpoints
     private static async Task<IResult> InterruptAsync(InterruptRequest? request, HttpContext http, ConversationTurns turns)
     {
         var heard = request?.Heard is { Length: <= MaxMessageLength } text ? text : null;
-        await turns.InterruptAsync(http.User.AccountId()!.Value, request?.ReplyId, heard);
+        await turns.InterruptAsync(PlaceOf(http), request?.ReplyId, heard);
         return TypedResults.NoContent();
     }
 

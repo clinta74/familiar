@@ -15,7 +15,7 @@ import type { MessageView } from './events';
 const timeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 export const conversationApi = {
-  history: (limit = 50) => api<MessageView[]>(`/api/conversation/messages?limit=${limit}`),
+  history: (limit = 50) => api<MessageView[]>(`/api/conversation/messages?limit=${limit}&rooms=true`),
 
   /** A typed message, with a picture uploaded first if there is one. `speak` asks for the reply to be spoken as well. */
   send: (text: string, speak: boolean, imageId?: string) =>

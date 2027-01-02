@@ -33,6 +33,33 @@ describe('conversationReducer', () => {
     expect(ended.messages[1]).toEqual({ id: 'a1', role: 'assistant', text: 'Hello there!', emotion: 'joy', interrupted: undefined });
   });
 
+  it('shows what a room says as it happens, without touching the conversation here', () => {
+    const inKitchen = (id: string, text: string, role: 'user' | 'assistant' = 'assistant'): MessageView => ({ ...user(id, text), role, room: 'Kitchen' });
+    const timer = { callId: 'c1', tool: 'set_timer', running: true, ok: false, summary: null };
+    const working = run(
+      { type: 'replyStart', id: 'a1' },
+      { type: 'room', event: { message: inKitchen('u2', 'Ten minutes', 'user'), done: true } },
+      { type: 'room', event: { message: inKitchen('a2', ''), done: false } },
+      { type: 'room', event: { message: { ...inKitchen('a2', ''), tools: [timer] }, done: false } },
+      { type: 'state', state: 'idle' },
+    );
+    expect(working.messages.map((m) => [m.id, m.room, m.streaming ?? false])).toEqual([
+      ['a1', undefined, false], ['u2', 'Kitchen', false], ['a2', 'Kitchen', true]]);
+
+    const done = conversationReducer(working, {
+      type: 'room',
+      event: { message: { ...inKitchen('a2', 'Done.'), tools: [{ ...timer, running: false, ok: true, summary: 'Timer: 10 minutes' }] }, done: true },
+    });
+    expect(done.messages[2]).toMatchObject({ text: 'Done.', room: 'Kitchen', streaming: undefined, tools: [{ summary: 'Timer: 10 minutes' }] });
+    expect(done.state).toBe('idle');
+  });
+
+  it('takes away a reply in a room that was cut off before it began', () => {
+    const blank: MessageView = { ...user('a2', ''), role: 'assistant', room: 'Kitchen' };
+    const state = run({ type: 'room', event: { message: blank, done: false } }, { type: 'room', event: { message: blank, done: true } });
+    expect(state.messages).toEqual([]);
+  });
+
   it('keeps the pages a reply handed over, live and from history (BACKLOG item 34)', () => {
     const link = { url: 'https://en.wikipedia.org/wiki/Petrichor', title: 'Petrichor', site: 'en.wikipedia.org' };
     const live = run(

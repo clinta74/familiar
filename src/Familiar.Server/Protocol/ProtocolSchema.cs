@@ -46,6 +46,7 @@ public static class ProtocolCatalog
         (EventTypes.ToolConfirm, typeof(ToolConfirmEvent)),
         (EventTypes.ToolConfirmed, typeof(ToolConfirmedEvent)),
         (EventTypes.ToolInvoke, typeof(ToolInvokeEvent)),
+        (EventTypes.Room, typeof(RoomEvent)),
         (EventTypes.Jobs, typeof(JobsEvent)),
         (EventTypes.Shopping, typeof(Shopping.ShoppingEvent)),
         (EventTypes.Notify, typeof(NotifyEvent)),

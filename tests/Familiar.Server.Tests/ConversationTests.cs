@@ -108,7 +108,7 @@ public sealed class ConversationTests(PostgresFixture postgres)
         }
 
         var store = app.Services.GetRequiredService<ConversationStore>();
-        var conversation = await store.StartAsync(accountId, default);
+        var conversation = await store.StartAsync(new Place(accountId), default);
         var start = DateTimeOffset.UtcNow;
         var firsts = new List<string>();
         for (var i = 0; i < 34; i++)

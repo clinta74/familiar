@@ -35,6 +35,9 @@ public static class EventTypes
     public const string Notify = "notify";
     public const string ToolInvoke = "tool.invoke";
 
+    /// <summary>What's said in a room with a speaker, for the chat of the account it belongs to: nobody's own conversation, only to be seen.</summary>
+    public const string Room = "room";
+
     /// <summary>For one speaker in a room: its settings changed, or make yourself heard.</summary>
     public const string Speaker = "speaker";
 }
@@ -155,7 +158,23 @@ public sealed record Announcement(
     public Guid? ReplyId { get; init; }
 }
 
+/// <summary>A message said to a speaker, or its reply as far as it's got: each event about one takes the place of the last.</summary>
+/// <param name="Message">The message, with the room it was in and what was done for it.</param>
+/// <param name="Done">Nothing more is coming of it.</param>
+public sealed record RoomEvent(MessageView Message, bool Done);
+
 /// <summary>A stored message, as both the history endpoint and the <c>message</c> event show it.</summary>
+/// <param name="Id">The message.</param>
+/// <param name="Role">Who said it.</param>
+/// <param name="Text">What they said.</param>
+/// <param name="Emotion">A reply's emotion.</param>
+/// <param name="Intensity">How strongly, 0-1.</param>
+/// <param name="Interrupted">The user cut it off.</param>
+/// <param name="CreatedAt">When.</param>
+/// <param name="Links">Pages it handed over.</param>
+/// <param name="ImageId">A picture sent with it.</param>
+/// <param name="Room">Where, for one said to a speaker or by it: its room, or the speaker's name.</param>
+/// <param name="Tools">For those, what was done for the reply.</param>
 public sealed record MessageView(
     Guid Id,
     MessageRole Role,
@@ -165,7 +184,9 @@ public sealed record MessageView(
     bool Interrupted,
     DateTimeOffset CreatedAt,
     IReadOnlyList<LinkView>? Links = null,
-    Guid? ImageId = null)
+    Guid? ImageId = null,
+    string? Room = null,
+    IReadOnlyList<Tools.ToolUseView>? Tools = null)
 {
     public static MessageView From(Message message) => new(
         message.Id,

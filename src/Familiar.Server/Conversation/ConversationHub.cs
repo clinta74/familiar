@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -10,8 +11,17 @@ namespace Familiar.Server.Conversation;
 public sealed record ServerSentEvent(string Id, string Type, string Frame);
 
 /// <summary>
-/// Every open event stream, grouped by account (PLAN.md §3.1). A turn publishes to its account's
-/// channel once, and every device the account has open receives it.
+/// Where a conversation is had (docs/SPEAKERS.md): an account's phones and browsers are one place,
+/// wherever they are, and each of its speakers is another.
+/// </summary>
+/// <param name="AccountId">Whose familiar.</param>
+/// <param name="SpeakerId">The speaker, if it's one.</param>
+public readonly record struct Place(Guid AccountId, Guid? SpeakerId = null);
+
+/// <summary>
+/// Every open event stream, grouped by place (PLAN.md §3.1). A turn publishes to its place's channel
+/// once, and everything open there receives it: a question in the kitchen doesn't cut off the answer
+/// in the living room.
 /// </summary>
 public sealed class ConversationHub
 {
@@ -20,13 +30,32 @@ public sealed class ConversationHub
         Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) },
     };
 
-    private readonly ConcurrentDictionary<Guid, AccountChannel> _accounts = new();
+    private readonly ConcurrentDictionary<Place, PlaceChannel> _places = new();
 
     // Event ids carry the process's epoch, so a Last-Event-ID from before a restart is recognised
     // as unknown (and the client told to resync) instead of being mistaken for a recent one.
     private readonly string _epoch = Guid.NewGuid().ToString("N")[..8];
 
-    public AccountChannel For(Guid accountId) => _accounts.GetOrAdd(accountId, _ => new AccountChannel(_epoch));
+    public PlaceChannel For(Place place) => _places.GetOrAdd(place, _ => new PlaceChannel(_epoch));
+
+    /// <summary>The account's phones and browsers.</summary>
+    public PlaceChannel For(Guid accountId) => For(new Place(accountId));
+
+    /// <summary>The account's speakers that are there to say something.</summary>
+    public IReadOnlyList<Guid> Speakers(Guid accountId) =>
+        [.. _places.Where(p => p.Key.AccountId == accountId && p.Key.SpeakerId is not null && p.Value.Here).Select(p => p.Key.SpeakerId!.Value)];
+
+    /// <summary>Whether anything of the account's is open anywhere: a tab, the app, a speaker.</summary>
+    public bool Listening(Guid accountId) => _places.Any(p => p.Key.AccountId == accountId && p.Value.Listening);
+
+    /// <summary>Tells every place something that's the account's, not one conversation's: its timers, its shopping list.</summary>
+    public void Publish(Guid accountId, string type, object payload)
+    {
+        foreach (var place in _places.Where(p => p.Key.AccountId == accountId))
+        {
+            place.Value.Publish(type, payload);
+        }
+    }
 
     /// <summary>Frames an event that belongs to one connection only (no id, so it's never replayed).</summary>
     public static string Frame(string type, object payload) =>
@@ -34,10 +63,10 @@ public sealed class ConversationHub
 }
 
 /// <summary>
-/// One account's live conversation: its subscribers, a replay buffer for reconnects, and the turn
+/// One place's live conversation: its subscribers, a replay buffer for reconnects, and the turn
 /// that's currently running.
 /// </summary>
-public sealed class AccountChannel(string epoch)
+public sealed class PlaceChannel(string epoch)
 {
     /// <summary>
     /// Events kept for replay. A reply is a few hundred deltas, so this covers a reconnect in the
@@ -56,6 +85,23 @@ public sealed class AccountChannel(string epoch)
     private readonly List<Channel<ServerSentEvent>> _subscribers = [];
     private long _sequence;
 
+    /// <summary>A speaker gone for less than this has only lost its connection, and hears what it missed when it's back.</summary>
+    private static readonly TimeSpan Away = TimeSpan.FromMinutes(1);
+
+    private long? _leftAt;
+
+    /// <summary>Whether it's open now, or was a moment ago.</summary>
+    internal bool Here
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _subscribers.Count > 0 || (_leftAt is { } left && Stopwatch.GetElapsedTime(left) < Away);
+            }
+        }
+    }
+
     /// <summary>Whether anything has the conversation open: a tab, the app, a speaker.</summary>
     public bool Listening
     {
@@ -68,7 +114,7 @@ public sealed class AccountChannel(string epoch)
         }
     }
 
-    /// <summary>Serialises turn starts and interrupts for this account.</summary>
+    /// <summary>Serialises turn starts and interrupts here.</summary>
     internal SemaphoreSlim TurnGate { get; } = new(1, 1);
 
     internal CancellationTokenSource? TurnCancellation { get; set; }
@@ -149,6 +195,7 @@ public sealed class AccountChannel(string epoch)
         lock (_gate)
         {
             _subscribers.Remove(channel);
+            _leftAt = Stopwatch.GetTimestamp();
         }
 
         channel.Writer.TryComplete();
@@ -168,7 +215,7 @@ public sealed class AccountChannel(string epoch)
 }
 
 public sealed class Subscription(
-    AccountChannel owner,
+    PlaceChannel owner,
     Channel<ServerSentEvent> channel,
     IReadOnlyList<ServerSentEvent> replay,
     bool resync) : IDisposable

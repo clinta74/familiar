@@ -12,7 +12,7 @@ namespace Familiar.Server.Households;
 /// other for good. What's waiting is in the database, so a restart doesn't lose it.
 /// </summary>
 public sealed class HouseholdDelivery(
-    HouseholdStore store, ConversationTurns turns, ConversationHub hub, PushSender push, TimeProvider clock, ILogger<HouseholdDelivery> logger) : BackgroundService
+    HouseholdStore store, ConversationStore conversations, ConversationTurns turns, ConversationHub hub, PushSender push, TimeProvider clock, ILogger<HouseholdDelivery> logger) : BackgroundService
 {
     private static readonly TimeSpan LookAgain = TimeSpan.FromMinutes(1);
 
@@ -28,6 +28,7 @@ public sealed class HouseholdDelivery(
                 if (clock.GetUtcNow() - tidied > TimeSpan.FromDays(1))
                 {
                     await store.ForgetOldAsync(stoppingToken);
+                    await conversations.ForgetRoomsAsync(stoppingToken);
                     tidied = clock.GetUtcNow();
                 }
 
@@ -68,7 +69,7 @@ public sealed class HouseholdDelivery(
                         {
                             ReplyId = message.Id,
                         }, ct);
-                    await store.DeliveredAsync(message.Id, hub.For(accountId).Listening, ct);
+                    await store.DeliveredAsync(message.Id, hub.Listening(accountId), ct);
                     await push.NotifyAsync(accountId, ct);
                 }
             }

@@ -30,7 +30,8 @@ public sealed class OllamaClient(HttpClient http, LlmOptions options) : ILlmClie
             ["stream"] = true,
             ["think"] = false,
             ["keep_alive"] = -1,
-            ["options"] = new JsonObject { ["temperature"] = options.Temperature },
+            // Now and then it goes on and on with nothing to show for it, until the window is full.
+            ["options"] = new JsonObject { ["temperature"] = options.Temperature, ["num_predict"] = options.ReplyTokens },
             ["messages"] = new JsonArray([.. messages.Select(ToJson)]),
         };
 

@@ -119,7 +119,8 @@ public sealed partial class MemoryExtractor(
         await using (var context = await db.CreateDbContextAsync(ct))
         {
             due = await context.Conversations.AsNoTracking()
-                .Where(c => c.LastMessageAt <= quietSince
+                // Not what's said to a speaker: that's anyone in the room, who hasn't agreed to it.
+                .Where(c => c.SpeakerId == null && c.LastMessageAt <= quietSince
                     && c.LastMessageAt > now.AddDays(-7)
                     && (c.MemoryCheckedAt == null || c.MemoryCheckedAt < c.LastMessageAt))
                 .OrderBy(c => c.LastMessageAt)

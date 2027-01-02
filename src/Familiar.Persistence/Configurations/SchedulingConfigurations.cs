@@ -41,6 +41,7 @@ internal sealed class ToolInvocationConfiguration : IEntityTypeConfiguration<Too
         builder.Property(t => t.Outcome).HasConversion<string>().HasMaxLength(16);
         builder.Property(t => t.Arguments).HasColumnType("jsonb").IsRequired();
         builder.Property(t => t.Result).HasColumnType("jsonb");
+        builder.Property(t => t.Summary).HasMaxLength(Domain.Tools.ToolInvocation.MaxSummary);
 
         builder.HasIndex(t => new { t.AccountId, t.CreatedAt }).IsDescending(false, true);
     }

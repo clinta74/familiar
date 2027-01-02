@@ -48,6 +48,11 @@ public sealed class ToolInvocation
     /// <summary>What the tool returned to the model (JSON).</summary>
     public string? Result { get; set; }
 
+    /// <summary>What it did, as the chat shows it: "Timer: pasta, 10 minutes".</summary>
+    public string? Summary { get; init; }
+
+    public const int MaxSummary = 300;
+
     public ToolOutcome Outcome { get; set; }
 
     /// <summary>For confirmed tools: whether the user approved, and when.</summary>

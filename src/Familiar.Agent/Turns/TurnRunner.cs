@@ -171,6 +171,7 @@ public sealed partial class TurnRunner(ILlmClient llm)
         var messages = prompt.ToList();
         var toolsRan = false;
         var nudged = false;
+        var again = false;
 
         try
         {
@@ -210,6 +211,13 @@ public sealed partial class TurnRunner(ILlmClient llm)
                 }
 
                 await EndRound();
+
+                // Nothing at all, before anything's been said or done: it lost its way, and seldom does twice.
+                if (calls.Count == 0 && raw.Length == 0 && offered is not null && !toolsRan && !again && spoken.Length == 0)
+                {
+                    again = true;
+                    continue;
+                }
 
                 // Said it did something, called nothing: once, it's told so and goes again.
                 if (calls.Count == 0 && offered is not null && !toolsRan && !nudged && ClaimsToAct(raw.ToString()))

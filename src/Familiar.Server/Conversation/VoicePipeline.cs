@@ -26,7 +26,7 @@ public sealed class VoicePipeline
     public VoicePipeline(
         ITextToSpeech tts,
         SpeechClipStore clips,
-        AccountChannel channel,
+        PlaceChannel channel,
         Guid accountId,
         Guid replyId,
         string voice,

@@ -64,14 +64,15 @@ public sealed class SituationProvider(
     /// </param>
     /// <param name="ct">Cancels it.</param>
     /// <param name="home">The place they picked as home, when they have: its forecast, not a town found by name.</param>
+    /// <param name="speakerId">The speaker they're talking to, if they are: how long since is how long since anyone did there.</param>
     public async Task<Situation> ForAsync(
         Guid accountId, TimeZoneInfo zone, DateTimeOffset now, DateTimeOffset messagesBefore, CancellationToken ct, string? weatherAt = null,
-        Agent.Tools.HomeLocation? home = null)
+        Agent.Tools.HomeLocation? home = null, Guid? speakerId = null)
     {
         var notes = new List<string>();
         var soon = false;
 
-        TimeSpan? since = await conversations.LastMessageAtAsync(accountId, messagesBefore, ct) is { } last ? now - last : null;
+        TimeSpan? since = await conversations.LastMessageAtAsync(new Place(accountId, speakerId), messagesBefore, ct) is { } last ? now - last : null;
         var catchingUp = since is null || since >= CatchUpGap;
         DateTimeOffset? lastSpoke = since is { } gap ? now - gap : null;
 
@@ -124,13 +125,14 @@ public sealed class SituationProvider(
             notes.Add($"Running: {string.Join("; ", running)}.");
         }
 
-        if (since is null)
+        // Not at a speaker: that's anyone in the room, and a new one isn't a new acquaintance.
+        if (speakerId is null && since is null)
         {
             notes.Add("This is the first time you've talked.");
         }
-        else if (since >= NotableGap)
+        else if (speakerId is null && since >= NotableGap)
         {
-            notes.Add($"You last talked {Spoken.Ago(since.Value)} ago.");
+            notes.Add($"You last talked {Spoken.Ago(since!.Value)} ago.");
         }
 
         if (!string.IsNullOrWhiteSpace(weatherAt) && catchingUp

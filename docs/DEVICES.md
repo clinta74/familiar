@@ -84,8 +84,8 @@ The one addition is `greet=false` on the stream, since a speaker being plugged i
 back. The wake word (microWakeWord, as on the Voice PE) and the end of speech (Silero, as in the app and
 on the website) are both worked out on the Pi.
 
-The stream is the whole account's, so the speaker plays only replies to what was said to it, and
-announcements.
+Each speaker has a stream and a conversation of its own (docs/SPEAKERS.md, section 5). It plays replies to what was
+said to it, and announcements.
 
 **Until there are households,** give each speaker an ordinary account of its own.
 

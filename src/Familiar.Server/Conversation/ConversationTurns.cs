@@ -17,15 +17,18 @@ namespace Familiar.Server.Conversation;
 /// <param name="ReceivedAt">When the user finished speaking or typing - the start of the latency clock.</param>
 /// <param name="TranscribeMs">For a spoken message, how long speech-to-text took.</param>
 /// <param name="From">Where the message came from (ToolContext.From).</param>
-public sealed record TurnRequest(TimeZoneInfo Zone, bool Speak, long ReceivedAt, long? TranscribeMs = null, string? From = null);
+/// <param name="Through">The speaker it was said to, if it was.</param>
+public sealed record TurnRequest(
+    TimeZoneInfo Zone, bool Speak, long ReceivedAt, long? TranscribeMs = null, string? From = null, SpokenThrough? Through = null);
 
 /// <summary>
-/// Starts, runs and interrupts turns. One turn at a time per account: a new message interrupts the
-/// reply in progress, the way talking over someone does (PLAN.md §3.2).
+/// Starts, runs and interrupts turns. One turn at a time in each <see cref="Place"/>: a new message
+/// interrupts the reply in progress there, the way talking over someone does (PLAN.md §3.2), and not
+/// one in another room.
 /// </summary>
 /// <remarks>
 /// A turn runs in the background, not inside the POST that started it. The POST returns as soon as
-/// the message is stored; everything after arrives on the event stream, on every device.
+/// the message is stored; everything after arrives on the event stream, on every device that's there.
 /// </remarks>
 public sealed class ConversationTurns(
     ConversationHub hub,
@@ -72,7 +75,8 @@ public sealed class ConversationTurns(
 
     public async Task<Message> SubmitAsync(Guid accountId, string text, TurnRequest request, CancellationToken ct, Guid? imageId = null)
     {
-        var channel = hub.For(accountId);
+        var place = new Place(accountId, request.Through?.SpeakerId);
+        var channel = hub.For(place);
         await channel.TurnGate.WaitAsync(ct);
         try
         {
@@ -80,7 +84,7 @@ public sealed class ConversationTurns(
             // (BACKLOG item 44): the turn waiting on it goes on, not interrupted. Said hands-free,
             // or typed, it's an answer, not a message: it isn't kept in the conversation.
             if (imageId is null && ToolConfirmations.Said(text) is { } approve
-                && confirmations.Waiting(accountId) is { } callId && confirmations.Answer(accountId, callId, approve))
+                && confirmations.Waiting(place) is { } callId && confirmations.Answer(accountId, callId, approve))
             {
                 logger.ConfirmationSaid(approve);
                 return new Message { Role = MessageRole.User, Content = text, CreatedAt = clock.GetUtcNow() };
@@ -88,7 +92,7 @@ public sealed class ConversationTurns(
 
             await InterruptLockedAsync(channel);
 
-            var conversation = await store.CurrentAsync(accountId, ct);
+            var conversation = await store.CurrentAsync(place, ct);
             var message = await store.AddAsync(new Message
             {
                 ConversationId = conversation.Id,
@@ -99,10 +103,12 @@ public sealed class ConversationTurns(
             }, ct);
 
             channel.Publish(EventTypes.Message, MessageView.From(message));
+            var room = Shown(accountId, request.Through);
+            room?.Said(message);
 
             var cancellation = CancellationTokenSource.CreateLinkedTokenSource(lifetime.ApplicationStopping);
             channel.TurnCancellation = cancellation;
-            channel.TurnTask = Task.Run(() => RunAsync(channel, accountId, message, request, cancellation.Token), CancellationToken.None);
+            channel.TurnTask = Task.Run(() => RunAsync(channel, accountId, message, request, cancellation.Token, room: room), CancellationToken.None);
 
             return message;
         }
@@ -111,6 +117,9 @@ public sealed class ConversationTurns(
             channel.TurnGate.Release();
         }
     }
+
+    /// <summary>The account's chat, for what's said to one of its speakers to be seen in; null for anything said anywhere else.</summary>
+    private RoomView? Shown(Guid accountId, SpokenThrough? through) => through is null ? null : new RoomView(hub.For(accountId), through, clock);
 
     /// <summary>
     /// A spoken message: transcribe it, then carry on as if it had been typed - except that the reply
@@ -123,10 +132,11 @@ public sealed class ConversationTurns(
     /// treated as yes.
     /// </remarks>
     public async Task<Message?> SubmitSpokenAsync(
-        Guid accountId, byte[] audio, string contentType, TimeZoneInfo zone, CancellationToken ct, string? from = null, bool? overReply = null)
+        Place place, byte[] audio, string contentType, TimeZoneInfo zone, CancellationToken ct, string? from = null, bool? overReply = null)
     {
         var receivedAt = clock.GetTimestamp();
-        var channel = hub.For(accountId);
+        var channel = hub.For(place);
+        var through = place.SpeakerId is null ? null : await speakers.ThroughAsync(place, ct);
 
         // Listening is over; the familiar is working on it. (Before the gate: a reply still being
         // spoken is interrupted by SubmitAsync, not made to wait for transcription.)
@@ -153,6 +163,7 @@ public sealed class ConversationTurns(
 
         if (text.Length == 0)
         {
+            Shown(place.AccountId, through)?.Note("It was listening, and heard no words");
             channel.Publish(EventTypes.Error, new ErrorEvent("no-speech", "I didn't catch that - could you say it again?"));
             channel.Publish(EventTypes.State, new StateEvent(FamiliarState.Idle));
             return null;
@@ -161,14 +172,14 @@ public sealed class ConversationTurns(
         // The familiar hearing its own voice through the speakers (hands-free keeps the mic open).
         // Only when it could be: checked against every reply, an answer that repeated the question's
         // words ("set a timer for the pasta" after "shall I set a timer for the pasta?") was thrown away.
-        if (overReply != false && EchoDetector.IsEcho(text, await store.LastReplyAsync(accountId, ct)))
+        if (overReply != false && EchoDetector.IsEcho(text, await store.LastReplyAsync(place, ct)))
         {
             logger.EchoIgnored(text);
             channel.Publish(EventTypes.State, new StateEvent(FamiliarState.Idle));
             return null;
         }
 
-        return await SubmitAsync(accountId, text, new TurnRequest(zone, Speak: true, receivedAt, transcribeMs, from), ct);
+        return await SubmitAsync(place.AccountId, text, new TurnRequest(zone, Speak: true, receivedAt, transcribeMs, from, through), ct);
     }
 
     /// <summary>
@@ -177,16 +188,16 @@ public sealed class ConversationTurns(
     /// usually finishes writing long before the familiar finishes speaking, so the stored reply would
     /// otherwise "remember" saying things the user never heard.
     /// </summary>
-    public async Task InterruptAsync(Guid accountId, Guid? replyId = null, string? heard = null)
+    public async Task InterruptAsync(Place place, Guid? replyId = null, string? heard = null)
     {
-        var channel = hub.For(accountId);
+        var channel = hub.For(place);
         await channel.TurnGate.WaitAsync();
         try
         {
             await InterruptLockedAsync(channel);
 
             if (replyId is { } id && heard is not null
-                && await store.TruncateReplyAsync(accountId, id, heard, CancellationToken.None) is { } cut)
+                && await store.TruncateReplyAsync(place.AccountId, id, heard, CancellationToken.None) is { } cut)
             {
                 channel.Publish(EventTypes.ReplyTruncated, new ReplyTruncatedEvent(cut.Id, cut.Content));
             }
@@ -197,7 +208,7 @@ public sealed class ConversationTurns(
         }
     }
 
-    /// <summary>Ends the current conversation; the next message starts a fresh one.</summary>
+    /// <summary>Ends the conversation phones and browsers share; the next message starts a fresh one.</summary>
     public async Task StartOverAsync(Guid accountId, CancellationToken ct)
     {
         var channel = hub.For(accountId);
@@ -205,7 +216,7 @@ public sealed class ConversationTurns(
         try
         {
             await InterruptLockedAsync(channel);
-            await store.StartAsync(accountId, ct);
+            await store.StartAsync(new Place(accountId), ct);
             channel.Publish(EventTypes.Cleared, new EmptyEvent());
         }
         finally
@@ -236,27 +247,50 @@ public sealed class ConversationTurns(
     }
 
     /// <summary>
-    /// The familiar says something unprompted, word for word: an announcement. It waits for a reply
-    /// in progress to finish rather than talking over it, and like any reply it can be interrupted.
+    /// The familiar says something unprompted, word for word: an announcement. It's said everywhere:
+    /// on the phones and browsers, and by each speaker. In each it waits for a reply in progress to
+    /// finish rather than talking over it, and like any reply it can be interrupted there.
     /// </summary>
-    public async Task AnnounceAsync(Announcement announcement, CancellationToken ct)
+    public Task AnnounceAsync(Announcement announcement, CancellationToken ct)
     {
-        var channel = hub.For(announcement.AccountId);
-        await QueueAsync(channel, token => SayAsync(channel, announcement, token), ct);
+        var replyId = announcement.ReplyId ?? Guid.CreateVersion7();
+        var place = new Place(announcement.AccountId);
+        return Task.WhenAll(
+            QueueAsync(hub.For(place), token => SayAsync(place, announcement, replyId, null, token), ct),
+            AnnounceInRoomsAsync(announcement, replyId, ct));
     }
+
+    private Task AnnounceInRoomsAsync(Announcement announcement, Guid copyOf, CancellationToken ct) =>
+        Task.WhenAll(hub.Speakers(announcement.AccountId).Select(id =>
+        {
+            var place = new Place(announcement.AccountId, id);
+            return QueueAsync(hub.For(place), token => SayAsync(place, announcement, Guid.CreateVersion7(), copyOf, token), ct);
+        }));
 
     /// <summary>
     /// The familiar says something unprompted in its own words: the model gets <paramref name="cue"/>
-    /// in place of a user message, and no tools. For "tell them…" from a hook.
+    /// in place of a user message, and no tools. For "tell them…" from a hook. The speakers say it in
+    /// the same words, once it's been put in them.
     /// </summary>
-    public async Task TellAsync(Guid accountId, string cue, TimeZoneInfo zone, bool speak, CancellationToken ct)
+    public Task TellAsync(Guid accountId, string cue, NotifyEvent notify, TimeZoneInfo zone, bool speak, CancellationToken ct)
     {
         var channel = hub.For(accountId);
-        await QueueAsync(channel, token => RunAsync(channel, accountId, null, new TurnRequest(zone, speak, clock.GetTimestamp()), token, cue), ct);
+        channel.Publish(EventTypes.Notify, notify);
+        return QueueAsync(channel, async token =>
+        {
+            var said = await RunAsync(channel, accountId, null, new TurnRequest(zone, speak, clock.GetTimestamp()), token, cue);
+            if (said is { Interrupted: false })
+            {
+                // Not waited for: a room in the middle of a reply would hold up whoever talks here next.
+                _ = AnnounceInRoomsAsync(
+                    new Announcement(accountId, said.Content, said.Emotion ?? Emotion.Neutral, said.EmotionIntensity ?? 0.5, null, notify with { Text = said.Content }),
+                    said.Id, CancellationToken.None);
+            }
+        }, ct);
     }
 
-    /// <summary>Runs something as the account's next turn, once the one in progress (if any) is done.</summary>
-    private async Task QueueAsync(AccountChannel channel, Func<CancellationToken, Task> turn, CancellationToken ct)
+    /// <summary>Runs something as a place's next turn, once the one in progress (if any) is done.</summary>
+    private async Task QueueAsync(PlaceChannel channel, Func<CancellationToken, Task> turn, CancellationToken ct)
     {
         await channel.TurnGate.WaitAsync(ct);
         try
@@ -278,9 +312,9 @@ public sealed class ConversationTurns(
         }
     }
 
-    private async Task SayAsync(AccountChannel channel, Announcement announcement, CancellationToken ct)
+    private async Task SayAsync(Place place, Announcement announcement, Guid replyId, Guid? copyOf, CancellationToken ct)
     {
-        var replyId = announcement.ReplyId ?? Guid.CreateVersion7();
+        var channel = hub.For(place);
         VoicePipeline? voice = null;
         await using var scope = scopes.CreateAsyncScope();
         var (accountId, text, emotion, intensity, gesture, notify) = announcement;
@@ -288,7 +322,7 @@ public sealed class ConversationTurns(
         try
         {
             var profile = await store.ProfileAsync(accountId, ct);
-            var conversation = await store.CurrentAsync(accountId, ct);
+            var conversation = await store.CurrentAsync(place, ct);
 
             voice = new VoicePipeline(
                 scope.ServiceProvider.GetRequiredService<ITextToSpeech>(),
@@ -322,6 +356,7 @@ public sealed class ConversationTurns(
                 Content = text,
                 Emotion = emotion,
                 EmotionIntensity = intensity,
+                CopyOf = copyOf,
                 CreatedAt = clock.GetUtcNow(),
             }, CancellationToken.None);
 
@@ -347,7 +382,7 @@ public sealed class ConversationTurns(
         }
     }
 
-    private static async Task InterruptLockedAsync(AccountChannel channel)
+    private static async Task InterruptLockedAsync(PlaceChannel channel)
     {
         if (channel.TurnCancellation is not { } cancellation)
         {
@@ -392,7 +427,7 @@ public sealed class ConversationTurns(
         }
 
         var now = clock.GetUtcNow();
-        var last = await store.LastMessageAtAsync(accountId, now, ct);
+        var last = await store.LastMessageAtAsync(new Place(accountId), now, ct);
         if (last is { } at && now - at < GreetingGap)
         {
             // Mid-conversation: a greeting would be odd.
@@ -432,11 +467,13 @@ public sealed class ConversationTurns(
 
     /// <summary>
     /// One reply. With no <paramref name="userMessage"/>, the familiar speaks first, prompted by
-    /// <paramref name="cue"/> (a greeting, or something a hook asked it to pass on).
+    /// <paramref name="cue"/> (a greeting, or something a hook asked it to pass on). Said to a speaker,
+    /// it's shown in <paramref name="room"/>. Gives back what it said, if anything.
     /// </summary>
-    private async Task RunAsync(
-        AccountChannel channel, Guid accountId, Message? userMessage, TurnRequest request, CancellationToken ct, string? cue = null)
+    private async Task<Message?> RunAsync(
+        PlaceChannel channel, Guid accountId, Message? userMessage, TurnRequest request, CancellationToken ct, string? cue = null, RoomView? room = null)
     {
+        Message? reply = null;
         var replyId = Guid.CreateVersion7();
         var started = false;
         long? firstTextMs = null;
@@ -449,11 +486,12 @@ public sealed class ConversationTurns(
         try
         {
             channel.Publish(EventTypes.State, new StateEvent(FamiliarState.Thinking));
+            room?.Thinking(replyId);
 
             var profile = await store.ProfileAsync(accountId, ct);
             var username = await store.CalledAsync(accountId, ct);
             var now = clock.GetUtcNow();
-            var conversationId = userMessage?.ConversationId ?? (await store.CurrentAsync(accountId, ct)).Id;
+            var conversationId = userMessage?.ConversationId ?? (await store.CurrentAsync(new Place(accountId), ct)).Id;
             var history = await store.HistoryAsync(conversationId, userMessage?.Id ?? Guid.Empty, llmOptions.HistoryMessages, ct);
             var (toolNotes, outsideNotes) = await store.ToolNotesAsync(accountId, history, ct);
             // What was read from a recent picture (BACKLOG item 43): a reading still going is waited for,
@@ -462,7 +500,8 @@ public sealed class ConversationTurns(
             var pictureReadings = await store.PictureReadingsAsync(accountId, history, ct);
             var home = Familiars.HomePlaces.HomeOf(profile);
             var situation = await situations.ForAsync(
-                accountId, request.Zone, now, userMessage?.CreatedAt ?? now, ct, profile.LookUps ? profile.HomePlace : null, profile.LookUps ? home : null);
+                accountId, request.Zone, now, userMessage?.CreatedAt ?? now, ct, profile.LookUps ? profile.HomePlace : null, profile.LookUps ? home : null,
+                request.Through?.SpeakerId);
             // A picture goes to the model with its own message only; later turns are told one was there,
             // and what was read from it once the reply's over (BACKLOG item 43).
             image = userMessage?.ImageId is { } imageId ? await store.ImageAsync(accountId, imageId, ct) : null;
@@ -475,14 +514,15 @@ public sealed class ConversationTurns(
                 accountId,
                 userMessage.Content,
                 await tools.DefinitionsAsync(
-                    new ToolContext(accountId, replyId, request.Zone, now, profile.LookUps, profile.HomePlace, request.From, home, Asked: userMessage.Content), ct),
+                    new ToolContext(accountId, replyId, request.Zone, now, profile.LookUps, profile.HomePlace, request.From, home,
+                        Asked: userMessage.Content, Through: request.Through), ct),
                 (int)(budget * llmOptions.ToolShare * charsPerToken),
                 ct);
             // The devices it's about, if it is: after the tools, which bring the list up to date.
             var aboutHome = userMessage is null ? null
-                : await scope.ServiceProvider.GetRequiredService<Home.HomeAssistant>().NoteAsync(accountId, userMessage.Content, ct);
+                : await scope.ServiceProvider.GetRequiredService<Home.HomeAssistant>().NoteAsync(accountId, userMessage.Content, request.Through?.Room, ct);
             // And the room they're in, if it's through a speaker (docs/SPEAKERS.md).
-            var through = Guid.TryParse(request.From, out var device) ? await speakers.NoteAsync(accountId, device, ct) : null;
+            var through = request.Through is { } speaker ? Speakers.SpeakerStore.Note(speaker) : null;
             IReadOnlyList<string> notes = [.. new[] { through }.OfType<string>(), .. situation.Notes, .. new[] { aboutHome }.OfType<string>()];
             var context = new PromptContext(
                 profile, username, history, userMessage?.Content ?? "", now, request.Zone, notes, situation.Memories,
@@ -600,10 +640,12 @@ public sealed class ConversationTurns(
 
                     case ToolStarted tool:
                         channel.Publish(EventTypes.ToolStarted, new ToolStartedEvent(replyId, tool.CallId, tool.Tool));
+                        room?.Started(tool.CallId, tool.Tool);
                         break;
 
                     case ToolFinished tool:
                         channel.Publish(EventTypes.ToolFinished, new ToolFinishedEvent(replyId, tool.CallId, tool.Tool, tool.Ok, tool.Summary));
+                        room?.Finished(tool.CallId, tool.Tool, tool.Ok, tool.Summary);
                         break;
                 }
 
@@ -612,7 +654,7 @@ public sealed class ConversationTurns(
 
             var runner = scope.ServiceProvider.GetRequiredService<TurnRunner>();
             var toolContext = new ToolContext(accountId, replyId, request.Zone, clock.GetUtcNow(), profile.LookUps, profile.HomePlace, request.From, home,
-                UserLinks(history, userMessage), userMessage?.Content);
+                UserLinks(history, userMessage), userMessage?.Content, request.Through);
             // Words in a picture are someone else's, like a look-up's: changes after it ask first. So are
             // a recent look-up's, still in the prompt for follow-up questions (BACKLOG item 41), and
             // what was read from a recent picture (item 43).
@@ -621,7 +663,7 @@ public sealed class ConversationTurns(
             // A text read back waits for this: a plain yes, in their own words, sends it (BACKLOG item 39).
             if (userMessage is not null)
             {
-                scope.ServiceProvider.GetRequiredService<Devices.TextDrafts>().Heard(accountId, replyId, image is null ? userMessage.Content : null);
+                scope.ServiceProvider.GetRequiredService<Devices.TextDrafts>().Heard(new Place(accountId, request.Through?.SpeakerId), replyId, image is null ? userMessage.Content : null);
             }
             // A greeting gets no tools: it's a hello, not a chance to start doing things.
             var result = userMessage is null
@@ -637,7 +679,7 @@ public sealed class ConversationTurns(
             if (started || result.Text.Length > 0)
             {
                 // CancellationToken.None: an interrupted reply is stored all the same.
-                await store.AddAsync(new Message
+                reply = await store.AddAsync(new Message
                 {
                     Id = replyId,
                     ConversationId = conversationId,
@@ -652,6 +694,7 @@ public sealed class ConversationTurns(
 
                 channel.Publish(EventTypes.ReplyEnd,
                     new ReplyEndEvent(replyId, result.Text, result.Emotion, result.Intensity, result.Interrupted, links.Count > 0 ? links : null));
+                room?.Replied(reply);
                 webhooks.Raise(accountId, Hooks.WebhookEvents.Reply, new
                 {
                     id = replyId,
@@ -685,6 +728,7 @@ public sealed class ConversationTurns(
             logger.ModelUnavailable(exception.Message);
             channel.Publish(EventTypes.Error, new ErrorEvent("resting", "I'm resting right now - my thinking space isn't reachable. Try again in a moment."));
             channel.Publish(EventTypes.State, new StateEvent(FamiliarState.Resting));
+            room?.Over("It couldn't answer: the model isn't reachable");
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -697,6 +741,7 @@ public sealed class ConversationTurns(
             logger.TurnFailed(exception, accountId);
             channel.Publish(EventTypes.Error, new ErrorEvent("failed", "Something went wrong on my side. Please try again."));
             channel.Publish(EventTypes.State, new StateEvent(FamiliarState.Idle));
+            room?.Over("It couldn't answer: something went wrong");
         }
         finally
         {
@@ -711,7 +756,11 @@ public sealed class ConversationTurns(
             {
                 pictureReader.Start(accountId, readImage, image);
             }
+
+            room?.Over();
         }
+
+        return reply;
     }
 
     /// <summary>How many of the user's recent messages a link may come from: "read that page I sent" a little later.</summary>

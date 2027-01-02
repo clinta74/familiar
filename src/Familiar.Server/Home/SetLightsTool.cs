@@ -38,8 +38,15 @@ public sealed class SetLightsTool(HomeAssistant home, HomeAssistantLink link) : 
                 "a plain colour (red, orange, yellow, green, blue, purple, pink, warm white, cool white), or both, like \"red at 30%\".");
         }
 
-        var lights = new List<HomeDevice>();
-        foreach (var name in ToolArgs.Strings(arguments, "lights"))
+        var names = ToolArgs.Strings(arguments, "lights");
+        var here = HomeRooms.Lights(names, context.Asked, context.Through?.Room, _devices);
+        if (here is { Count: 0 } && names.Count > 0)
+        {
+            return ToolResult.Failure(HomeRooms.None("light", context.Through!.Room!, _devices.Where(HomeLights.IsLight)), "Which light?");
+        }
+
+        var lights = new List<HomeDevice>(here ?? []);
+        foreach (var name in here is null ? names : [])
         {
             var found = HomeLights.Find(name, _devices);
             if (found.Count == 0)
