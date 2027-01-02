@@ -86,6 +86,17 @@ listening meanwhile. Each time, say how far away they were and what was on, so t
 
 Keep some people's clips, or some days', out of the training, or there's nothing fair left to test with.
 
+The first real voice, at a desk with a headset, counting only clips with the whole phrase in them:
+
+| | Woke for | Woke for 8 near misses |
+|---|---|---|
+| Hey Familiar | 1 of 7 | 0 |
+| Okay Computer, ours | 6 of 6 | 1 or 2 |
+| Okay Computer, the one that comes with the speaker | 5 of 6 | 2 or 3 |
+
+Hey Familiar isn't good enough yet. It misses lower voices and slow ones, its own made-up ones too: it woke for 18 of 100
+of those, and 52 of the same 100 pitched up by a fifth. It needs training with more of both.
+
 ## How far to trust it
 
 The voices it learned from are the generator's, so the table flatters it. Try it with real people before

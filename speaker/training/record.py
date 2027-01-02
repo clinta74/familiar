@@ -7,6 +7,7 @@ only Python. Nothing is sent anywhere: the clips go in a folder beside the proje
 """
 
 import argparse
+import array
 import json
 import re
 import subprocess
@@ -27,6 +28,9 @@ WAYS = ["as you normally would", "quickly", "slowly", "quietly", "from across th
         "half asleep", "as you normally would"]
 NEAR = ["Hey, are you familiar with it?", "That looks familiar.", "Hey, family.", "Hey Amelia.",
         "Okay, go ahead.", "My computer is slow.", "Okay, compute it.", "Okay, come here."]
+# It records from when the phrase is shown, as some people start at once, and goes on until they've
+# stopped, for this much longer at most: three seconds from "Recording" alone cut a third of the first clips.
+LATE = 3
 TALK = "Talk about anything for a minute: your day, or read something out. Don't say either wake word."
 PROMPTS = [
     *({"kind": key, "say": phrase, "how": way, "seconds": 3} for way in WAYS for key, phrase in PHRASES),
@@ -59,7 +63,7 @@ PAGE = """<!doctype html><html lang="en"><meta charset="utf-8"><title>Record the
 </style>
 <h1>Record the wake words</h1>
 <form id="start">
- <p>It shows something to say and records for three seconds, one after another: about three minutes each. The last is a
+ <p>It shows something to say and records until you've said it, one after another: about three minutes each. The last is a
  minute of ordinary talk. The clips stay on this PC.</p>
  <label>Who's talking? <input id="who" required maxlength="40" autocomplete="off"></label>
  <label>How far from the microphone, and what's on? <input id="where" maxlength="40" value="desk, quiet"></label>
@@ -74,7 +78,7 @@ PAGE = """<!doctype html><html lang="en"><meta charset="utf-8"><title>Record the
 <p id="done" hidden></p>
 <script>
 const PROMPTS = __PROMPTS__, $ = id => document.getElementById(id), wait = ms => new Promise(r => setTimeout(r, ms));
-let heard = [], recording = false, loudest = 0, paused = false, at = 0, jump = null, saved = [];
+let heard = [], recording = false, loudest = 0, lastLoud = 0, paused = false, at = 0, jump = null, saved = [];
 async function microphones() {
   const all = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'audioinput' && d.label);
   if (all.length) $('mic').replaceChildren(new Option('The usual one', ''), ...all.map(d => new Option(d.label, d.deviceId)));
@@ -91,16 +95,19 @@ async function open() {
   tap.port.onmessage = ({ data }) => {
     const peak = data.reduce((m, x) => Math.max(m, Math.abs(x)), 0);
     loudest = Math.max(peak, loudest); $('level').style.width = Math.min(100, Math.sqrt(peak) * 100) + '%';
+    if (peak > Math.max(0.01, loudest / 5)) lastLoud = performance.now();
     if (recording) heard.push(data);
   };
   context.createMediaStreamSource(stream).connect(tap); microphones();
 }
 async function take(prompt) {
   $('count').textContent = `${at + 1} of ${PROMPTS.length}`; $('say').textContent = prompt.say; $('how').textContent = prompt.how;
+  heard = []; loudest = 0; recording = true;
   $('state').textContent = 'Get ready\u2026'; await wait(prompt.seconds > 10 ? 3000 : 1100);
   if (jump || paused) return;
-  heard = []; loudest = 0; recording = true; const end = performance.now() + prompt.seconds * 1000;
-  while (performance.now() < end && !jump) { $('state').textContent = '\u25cf Recording' + (prompt.seconds > 10 ? `: ${Math.ceil((end - performance.now()) / 1000)}` : ''); await wait(50); }
+  const end = performance.now() + prompt.seconds * 1000;
+  const talking = () => performance.now() < end + __LATE__ * 1000 && performance.now() - lastLoud < 800;
+  while ((performance.now() < end || talking()) && !jump) { $('state').textContent = '\u25cf Recording' + (prompt.seconds > 10 ? `: ${Math.max(0, Math.ceil((end - performance.now()) / 1000))}` : ''); await wait(50); }
   recording = false; if (jump) return;
   if (loudest < 0.005) { $('state').textContent = "Nothing was heard. Is that the right microphone? Trying again."; await wait(2500); return; }
   const samples = Int16Array.from(heard.flatMap(h => [...h]), x => Math.max(-1, Math.min(1, x)) * 32767);
@@ -133,7 +140,7 @@ $('start').onsubmit = async event => {
 
 def page(folder: Path, port: int) -> None:
     written: set[str] = set()
-    html = PAGE.replace("__PROMPTS__", json.dumps(PROMPTS)).replace("__RATE__", str(RATE)).encode()
+    html = PAGE.replace("__PROMPTS__", json.dumps(PROMPTS)).replace("__RATE__", str(RATE)).replace("__LATE__", str(LATE)).encode()
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
@@ -190,6 +197,35 @@ def save(path: Path, pcm: bytes) -> None:
         out.writeframes(pcm[:len(pcm) // 2 * 2])
 
 
+def take(device: str, prompt: dict, show) -> bytes:
+    """One clip, from when the phrase is shown until it's been said."""
+    command = ["arecord", "-q", "-D", device, "-t", "raw", "-f", "S16_LE", "-r", str(RATE), "-c", "1"]
+    ready = 3 if prompt["seconds"] > 10 else 1.5
+    with subprocess.Popen(command, stdout=subprocess.PIPE) as recorder:
+        try:
+            pcm, loudest, last_loud = b"", 0, 0.0
+            tenth = RATE // 10 * 2
+            while True:
+                piece = recorder.stdout.read(tenth)
+                if len(piece) < tenth:
+                    raise subprocess.CalledProcessError(recorder.wait(), command)
+                if not pcm:
+                    show()  # Only now is it really recording.
+                pcm += piece
+                now = len(pcm) / 2 / RATE
+                if now - 0.1 < ready <= now:
+                    print("   recording...", end="", flush=True)
+                peak = max(map(abs, array.array("h", piece)))
+                loudest = max(peak, loudest)
+                if peak > max(300, loudest / 5):
+                    last_loud = now
+                end = ready + prompt["seconds"]
+                if now >= end + LATE or now >= end and now - last_loud >= 0.8:
+                    return pcm
+        finally:
+            recorder.terminate()
+
+
 def speaker(folder: Path) -> None:
     settings = Path.home() / ".config/familiar-speaker/config.toml"
     device = tomllib.loads(settings.read_text(encoding="utf-8")).get("microphone", "default") if settings.exists() else "default"
@@ -204,11 +240,8 @@ def speaker(folder: Path) -> None:
     try:
         print("It shows something to say, then records. Ctrl+C stops, and keeps what's been done.\n")
         for number, prompt in enumerate(PROMPTS):
-            print(f"{number + 1} of {len(PROMPTS)}   {prompt['say']}   {'(' + prompt['how'] + ')' if prompt['how'] else ''}")
-            time.sleep(3 if prompt["seconds"] > 10 else 1.5)
-            print("   recording...", end="", flush=True)
-            pcm = subprocess.run(["arecord", "-q", "-D", device, "-t", "raw", "-f", "S16_LE", "-r", str(RATE), "-c", "1", "-d", str(prompt["seconds"])],
-                                 stdout=subprocess.PIPE, check=True).stdout
+            words = f"{number + 1} of {len(PROMPTS)}   {prompt['say']}   {'(' + prompt['how'] + ')' if prompt['how'] else ''}"
+            pcm = take(device, prompt, lambda words=words: print(words))
             save(clip_path(folder, who, where, prompt, number), pcm)
             count += 1
             print(" saved")
