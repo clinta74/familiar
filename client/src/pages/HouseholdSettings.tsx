@@ -102,22 +102,28 @@ function HomeAccount({ household, change }: { household: HouseholdDetailView; ch
   if (home) {
     return (
       <div className="stack">
-        <h3>The home’s account</h3>
+        <h3>The speakers’ account</h3>
         <p className="muted">
-          That’s {home.name}. The speakers in your rooms belong to it, and everyone in the household can add and look after them in <Link to="/settings/speakers">Speakers</Link>.
-          {admin && <> To sign in as it, give it a password in <Link to="/admin">Users</Link>.</>}
+          The speakers in your rooms are signed in as <strong>{home.name}</strong>
+          {home.username && <> (username <strong>{home.username}</strong>)</>}, not as any one of you, because anyone in the room can talk to them.
+          Everyone in {household.name} can add speakers and change their settings in <Link to="/settings/speakers">Speakers</Link>.
         </p>
         {admin && (
+          <p className="muted">
+            To see what’s said to them, sign in to this website{home.username && <> as <strong>{home.username}</strong></>}. You can set its password in <Link to="/admin">Users</Link>.
+          </p>
+        )}
+        {admin && (
           <button type="button" className="secondary" onClick={() => {
-            if (window.confirm(`Stop ${home.name} being the home’s account? It stays in the household and keeps its speakers, but nobody else can look after them.`)) void change(() => householdApi.setHome(null));
-          }}>Stop it being the home’s account</button>
+            if (window.confirm(`Stop using ${home.name} for the speakers? It stays in the household and its speakers keep working, but nobody else can change their settings.`)) void change(() => householdApi.setHome(null));
+          }}>Stop using {home.name} for the speakers</button>
         )}
       </div>
     );
   }
 
-  const about = 'The speakers in your rooms all talk as one account, and everyone in the household can look after them.';
-  if (!admin) return <div className="stack"><h3>The home’s account</h3><p className="muted">{about} An administrator who’s in the household can set it up here.</p></div>;
+  const about = 'The speakers in your rooms share one account, and everyone in the household can change their settings.';
+  if (!admin) return <div className="stack"><h3>The speakers’ account</h3><p className="muted">{about} An administrator who’s in the household can set it up here.</p></div>;
 
   function create(event: FormEvent) {
     event.preventDefault();
@@ -127,14 +133,14 @@ function HomeAccount({ household, change }: { household: HouseholdDetailView; ch
   function choose(event: FormEvent) {
     event.preventDefault();
     const member = household.members.find((m) => m.accountId === existing);
-    if (member && window.confirm(`Make ${member.name} the home’s account? Everyone in the household can then look after its speakers.`)) void change(() => householdApi.setHome(member.accountId));
+    if (member && window.confirm(`Use ${member.name} for the speakers? Everyone in the household can then change its speakers’ settings.`)) void change(() => householdApi.setHome(member.accountId));
   }
 
   const others = household.members.filter((m) => !m.you);
   return (
     <div className="stack">
-      <h3>The home’s account</h3>
-      <p className="muted">{about} Anyone in the room talks as it, so it’s one of its own, not yours.</p>
+      <h3>The speakers’ account</h3>
+      <p className="muted">{about} It’s separate from yours, because anyone in the room can talk to them.</p>
       <form className="stack" onSubmit={create}>
         <label>
           What to call it
@@ -146,7 +152,7 @@ function HomeAccount({ household, change }: { household: HouseholdDetailView; ch
             <span>Let it use your Home Assistant connection <span className="muted">({connected})</span>. Anyone near a speaker can then use the devices you can.</span>
           </label>
         )}
-        <button type="submit">Set up the home’s account</button>
+        <button type="submit">Set up the speakers’ account</button>
       </form>
       {others.length > 0 && (
         <form className="stack" onSubmit={choose}>
@@ -154,7 +160,7 @@ function HomeAccount({ household, change }: { household: HouseholdDetailView; ch
             Or use one that’s in the household already
             <select value={existing} onChange={(e) => setExisting(e.target.value)} required>
               <option value="">Choose…</option>
-              {others.map((m) => <option key={m.accountId} value={m.accountId}>{m.name}</option>)}
+              {others.map((m) => <option key={m.accountId} value={m.accountId}>{m.name}{m.username && ` (${m.username})`}</option>)}
             </select>
           </label>
           <button type="submit" className="secondary">Use this one</button>
@@ -180,7 +186,7 @@ function Members({ household, change }: { household: HouseholdDetailView; change
       ? last
         ? `Leave ${household.name}? You’re the only one in it, so it ends, and the family calendar with it. You keep the shopping list.`
         : `Leave ${household.name}? The family calendar and the shared shopping list stay with the others.`
-      : `Take ${member.name} out of ${household.name}?${member.home ? ' It’s the home’s account: its speakers keep working, but nobody else can look after them.' : ''}`;
+      : `Take ${member.name} out of ${household.name}?${member.home ? ' Your speakers use its account: they keep working, but nobody else can change their settings.' : ''}`;
     if (window.confirm(question)) void change(() => householdApi.remove(member.accountId));
   }
 
@@ -203,8 +209,9 @@ function Members({ household, change }: { household: HouseholdDetailView; change
           <li key={m.accountId}>
             <div>
               <strong>{m.name}</strong>
-              {m.you && <span className="muted">You</span>}
-              {m.home && <span className="muted">The home’s account: the speakers are its</span>}
+              <span className="muted">
+                {[m.you && 'You', m.username && `Signs in as ${m.username}`, m.home && 'Used by your speakers'].filter(Boolean).join(' · ')}
+              </span>
             </div>
             <span className="row-actions">
               {m.you && <Rename label="What they call you" value={m.name} max={NAME} save={(name) => change(() => householdApi.renameMe(name))} />}

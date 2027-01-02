@@ -1282,6 +1282,14 @@
             "null"
           ],
           "default": null
+        },
+        "username": {
+          "description": "What they sign in with, which the name they go by may say nothing of.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
         }
       },
       "required": [

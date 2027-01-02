@@ -364,6 +364,8 @@ export interface HouseholdMemberView {
   canRemove: boolean;
   /** Theirs is the home's account, which its speakers belong to. */
   home?: boolean | null;
+  /** What they sign in with, which the name they go by may say nothing of. */
+  username?: string | null;
 }
 
 export interface HouseholdNameRequest {

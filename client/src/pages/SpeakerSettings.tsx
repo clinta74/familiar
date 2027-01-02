@@ -321,7 +321,7 @@ export function SpeakerSettings() {
       <p className="muted">
         A speaker is a small computer in a room that you talk to with a wake word.{' '}
         {view.homeAccount
-          ? `They belong to ${view.homeAccount}, your home’s account, and anyone in the household can look after them.`
+          ? `They’re signed in as ${view.homeAccount}, and everyone in the household can change their settings.`
           : 'New ones talk as this account. Make it the home’s, in Settings under Household, and everyone you live with can look after them.'}
       </p>
       {error && <p className="error" role="alert">{error}</p>}

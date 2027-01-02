@@ -441,6 +441,8 @@ data class HouseholdMemberView(
     val canRemove: Boolean,
     /** Theirs is the home's account, which its speakers belong to. */
     val home: Boolean? = null,
+    /** What they sign in with, which the name they go by may say nothing of. */
+    val username: String? = null,
 )
 
 @Serializable

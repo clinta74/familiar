@@ -80,6 +80,20 @@ a {
   gap: 14px;
 }
 
+/* A heading belongs to what's under it, not halfway between that and what's above. */
+.stack > h3 {
+  margin-bottom: 0;
+}
+
+.stack > .row-actions > h3 {
+  margin: 0;
+}
+
+.stack > h3 + p,
+.stack > .row-actions + p {
+  margin-top: 0;
+}
+
 label {
   display: grid;
   gap: 6px;

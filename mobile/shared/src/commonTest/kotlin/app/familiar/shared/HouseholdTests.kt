@@ -51,12 +51,13 @@ class HouseholdTests {
     }
 
     @Test
-    fun the_homes_account_is_shown_as_it() {
-        val home = HouseholdMemberView("a3", "Home", at, you = false, canRemove = true, home = true)
-        assertEquals("The home's account: the speakers are its", memberAbout(home))
+    fun whoever_the_speakers_use_is_shown_with_the_username_they_sign_in_with() {
+        val home = HouseholdMemberView("a3", "Household Computer", at, you = false, canRemove = true, home = true, username = "pi-kitchen")
+        assertEquals("Signs in as pi-kitchen · Used by your speakers", memberAbout(home))
         assertEquals("You", memberAbout(alex))
+        assertEquals("You · Signs in as alex99", memberAbout(alex.copy(username = "alex99")))
         assertEquals(null, memberAbout(sam))
-        assertTrue("speakers keep working" in removalQuestion(household(alex, home), home))
+        assertTrue("they keep working" in removalQuestion(household(alex, home), home))
     }
 
     @Test

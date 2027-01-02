@@ -28,7 +28,7 @@ a microphone across a room, and being heard over its own voice.
 - **Familiar's server from this version or later,** to add a speaker. One that's signed in already
   carries on with an older server, set by its own file.
 - **An account for the home.** Anyone in the room talks as it, so don't use your own. An administrator
-  makes it on the website, in Settings > Household > "Set up the home's account". Then everyone in the
+  makes it on the website, in Settings > Household > "Set up the speakers' account". Then everyone in the
   household can add speakers and change them.
 
 ## Setting it up

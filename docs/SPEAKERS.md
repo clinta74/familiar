@@ -32,9 +32,10 @@ speaker at all are in [DEVICES.md](DEVICES.md); the program that runs on the Pi 
 ```
 
 **The home's account** is an ordinary login that has been given the job. An administrator who's in the
-household sets it up from their own account, in a browser: Settings > Household > **Set up the home's
-account**. That makes the account, puts it in the household and, if they say so, lets it use their Home
-Assistant connection (a copy: if the address or token changes, change it there too). Nobody has its
+household sets it up from their own account, in a browser: Settings > Household > **Set up the speakers'
+account**, which is what the page calls it. That makes the account, puts it in the household and, if they say
+so, lets it use their Home Assistant connection (a copy: if the address or token changes, change it there too).
+The page shows what it signs in as beside what the household calls it, as the two can be nothing alike. Nobody has its
 password, and adding speakers doesn't need it; to sign in as it, an administrator gives it one in Users.
 They can choose someone who's in the household already instead.
 

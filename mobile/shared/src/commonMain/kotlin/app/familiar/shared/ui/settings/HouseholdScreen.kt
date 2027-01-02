@@ -62,17 +62,18 @@ fun whyNot(problem: Throwable): String =
 /** What taking [member] out means, before it's done: leaving, ending it, or removing someone else. */
 fun removalQuestion(household: HouseholdDetailView, member: HouseholdMemberView): String = when {
     !member.you && member.home == true ->
-        "It's the home's account: its speakers keep working, but nobody else can look after them."
+        "Your speakers use its account: they keep working, but nobody else can change their settings."
     !member.you -> "They keep their own account. The family calendar and the shared shopping list stay with the household."
     household.members.size == 1 -> "You're the only one in it, so it ends, and the family calendar with it. You keep the shopping list."
     else -> "The family calendar and the shared shopping list stay with the others."
 }
 
-/** The line under someone's name: whether they're you, and whether the speakers are theirs. */
+/** The line under someone's name: whether they're you, what they sign in with, and whether the speakers use it. */
 fun memberAbout(member: HouseholdMemberView): String? = listOfNotNull(
     "You".takeIf { member.you },
-    "The home's account: the speakers are its".takeIf { member.home == true },
-).joinToString(". ").ifEmpty { null }
+    member.username?.let { "Signs in as $it" },
+    "Used by your speakers".takeIf { member.home == true },
+).joinToString(" · ").ifEmpty { null }
 
 /**
  * The household: the people someone lives with, so their familiars can pass messages between them.
@@ -217,14 +218,17 @@ private fun Members(session: FamiliarSession, household: HouseholdDetailView, ch
 
     // Making an account is for an administrator in a browser, as Users is; a phone's sign-in can't.
     val home = household.members.firstOrNull { it.home == true }
-    Card("The home's account") {
+    Card("The speakers' account") {
         if (home != null) {
-            Muted("That's ${home.name}. The speakers in your rooms belong to it, and everyone in the household can add and look after them.")
+            Muted(
+                "The speakers in your rooms are signed in as ${home.name}${home.username?.let { " (username $it)" }.orEmpty()}, not as any one of you, " +
+                    "because anyone in the room can talk to them. Everyone in ${household.name} can add speakers and change their settings.",
+            )
             Divider()
             ItemRow(Route.Speakers.title, Route.Speakers.about, onClick = { open(Route.Speakers) })
         } else {
             Muted(
-                "The speakers in your rooms all talk as one account, and everyone in the household can look after them. " +
+                "The speakers in your rooms share one account, and everyone in the household can change their settings. " +
                     "An administrator who's in the household can set it up on the website, in Settings, under Household.",
             )
         }

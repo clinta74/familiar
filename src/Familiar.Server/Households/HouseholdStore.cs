@@ -15,7 +15,9 @@ namespace Familiar.Server.Households;
 /// <param name="You">It's the person asking.</param>
 /// <param name="CanRemove">The person asking can take them out of it (themselves, or anyone if it's them who looks after it).</param>
 /// <param name="Home">Theirs is the home's account, which its speakers belong to.</param>
-public sealed record HouseholdMemberView(Guid AccountId, string Name, DateTimeOffset JoinedAt, bool You, bool CanRemove, bool? Home = null);
+/// <param name="Username">What they sign in with, which the name they go by may say nothing of.</param>
+public sealed record HouseholdMemberView(
+    Guid AccountId, string Name, DateTimeOffset JoinedAt, bool You, bool CanRemove, bool? Home = null, string? Username = null);
 
 /// <param name="Id">The invitation.</param>
 /// <param name="Username">Who was asked.</param>
@@ -96,9 +98,13 @@ public sealed partial class HouseholdStore(IDbContextFactory<FamiliarDbContext> 
                 orderby i.CreatedAt
                 select new HouseholdInvitedView(i.Id, a.Username, i.InvitedBy, i.CreatedAt)).ToListAsync(ct);
             var longest = (await LeaderAsync(context, members, household.HomeAccountId, ct)).AccountId == accountId;
+            var ids = members.Select(m => m.AccountId).ToList();
+            var usernames = await context.Accounts.Where(a => ids.Contains(a.Id)).ToDictionaryAsync(a => a.Id, a => a.Username, ct);
             detail = new HouseholdDetailView(
                 household.Id, household.Name,
-                [.. members.Select(m => new HouseholdMemberView(m.AccountId, m.Name, m.JoinedAt, m.AccountId == accountId, longest || m.AccountId == accountId, m.AccountId == household.HomeAccountId))],
+                [.. members.Select(m => new HouseholdMemberView(
+                    m.AccountId, m.Name, m.JoinedAt, m.AccountId == accountId, longest || m.AccountId == accountId, m.AccountId == household.HomeAccountId,
+                    usernames.GetValueOrDefault(m.AccountId)))],
                 invited);
         }
 
@@ -161,7 +167,7 @@ public sealed partial class HouseholdStore(IDbContextFactory<FamiliarDbContext> 
         var household = await context.Households.FirstAsync(h => h.Id == me.HouseholdId, ct);
         if (household.HomeAccountId is { } already && await context.HouseholdMembers.AnyAsync(m => m.AccountId == already && m.HouseholdId == household.Id, ct))
         {
-            throw new HouseholdException("There's a home's account already.");
+            throw new HouseholdException("The speakers have an account already.");
         }
 
         await RoomForOneAsync(context, household.Id, ct);

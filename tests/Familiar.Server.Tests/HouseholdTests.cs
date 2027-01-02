@@ -659,7 +659,7 @@ public sealed class HouseholdTests(PostgresFixture postgres)
 
         var made = await (await alex.PostAsJsonAsync("/api/household/home", new CreateHomeAccountRequest("Household Computer", true))).ReadAsync<HouseholdView>();
         var home = made.Household!.Members.Single(m => m.Home == true);
-        Assert.Equal(("Household Computer", true), (home.Name, home.CanRemove));
+        Assert.Equal(("Household Computer", true, "household_computer"), (home.Name, home.CanRemove, home.Username));
         await RefusedAsync("already", alex.PostAsJsonAsync("/api/household/home", new CreateHomeAccountRequest("Another")));
 
         await using (var db = Db(app))
