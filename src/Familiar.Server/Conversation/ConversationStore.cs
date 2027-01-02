@@ -283,10 +283,11 @@ public sealed class ConversationStore(IDbContextFactory<FamiliarDbContext> facto
         return profile;
     }
 
-    public async Task<string> UsernameAsync(Guid accountId, CancellationToken ct)
+    public async Task<string> CalledAsync(Guid accountId, CancellationToken ct)
     {
         await using var db = await factory.CreateDbContextAsync(ct);
-        return await db.Accounts.Where(a => a.Id == accountId).Select(a => a.Username).SingleAsync(ct);
+        return await db.Accounts.Where(a => a.Id == accountId)
+            .Select(a => db.HouseholdMembers.Where(m => m.AccountId == accountId).Select(m => m.Name).FirstOrDefault() ?? a.Username).SingleAsync(ct);
     }
 
     /// <summary>A picture to send (BACKLOG item 35), kept for its owner; unsent ones over a day old go as it's added.</summary>

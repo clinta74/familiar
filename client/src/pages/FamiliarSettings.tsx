@@ -58,7 +58,7 @@ export function FamiliarSettings() {
           <input
             value={profile.userNickname ?? ''}
             onChange={(e) => update({ userNickname: e.target.value || null })}
-            placeholder="Your username"
+            placeholder="Your name in the household, or username"
             maxLength={32}
           />
         </label>

@@ -273,6 +273,46 @@ public sealed class SpeakerTests(PostgresFixture postgres)
     }
 
     [Fact]
+    public async Task It_knows_the_room_and_calls_them_the_same_as_everywhere()
+    {
+        await using var app = new FamiliarAppFactory(await postgres.CreateDatabaseAsync());
+        var owner = await SignedInAsync(app, "pi_box");
+        var office = await AddAsync(app, owner, "Office", "Back Room");
+        app.Stt.Transcript = "What's the time in Paris?";
+        await using var stream = await SseClient.ConnectAsync(owner);
+        await stream.ReadUntilAsync(EventTypes.Ready);
+
+        async Task<(string Persona, string Said)> AfterAsync(Func<Task<HttpResponseMessage>> say)
+        {
+            Assert.Equal(HttpStatusCode.Accepted, (await say()).StatusCode);
+            await stream.ReadUntilAsync(EventTypes.Message);
+            await stream.ReadUntilAsync(EventTypes.ReplyEnd);
+            return (app.Llm.LastPrompt![0].Content!, app.Llm.LastPrompt[^1].Content!);
+        }
+
+        Task<HttpResponseMessage> TypeAsync() => owner.PostAsJsonAsync("/api/conversation/messages", new SendMessageRequest("Hello", null));
+        Task<HttpResponseMessage> SpeakAsync()
+        {
+            var body = new ByteArrayContent([1, 2, 3]);
+            body.Headers.ContentType = new("audio/wav");
+            return office.PostAsync("/api/conversation/audio?overReply=false", body);
+        }
+
+        var typed = await AfterAsync(TypeAsync);
+        Assert.Contains("Call them pi_box.", typed.Persona, StringComparison.Ordinal);
+        Assert.DoesNotContain("speaker", typed.Said, StringComparison.Ordinal);
+
+        (await owner.PostAsJsonAsync("/api/household", new CreateHouseholdRequest("The Burrow", "Home"))).EnsureSuccessStatusCode();
+        typed = await AfterAsync(TypeAsync);
+        Assert.Contains("Call them Home.", typed.Persona, StringComparison.Ordinal);
+
+        // The persona stays as it was, so the model server needn't read it all again for each speaker.
+        var spoken = await AfterAsync(SpeakAsync);
+        Assert.Equal(typed.Persona, spoken.Persona);
+        Assert.Contains("They're in the Back Room, talking to you through the speaker there", spoken.Said, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task The_rooms_to_choose_from_are_home_assistants()
     {
         await using var app = new FamiliarAppFactory(await postgres.CreateDatabaseAsync());

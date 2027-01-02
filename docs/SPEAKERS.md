@@ -96,7 +96,9 @@ browsers share one, as now, and each speaker has its own.
 - The model answers one at a time, so two rooms at once means the second waits a little. It isn't cut off.
 - Speakers' conversations are deleted after 7 days, and the pass that picks out facts to remember skips them: guests
   haven't agreed to it. "Remember that the bins go out on Tuesday" still works.
-- The prompt is told it's a speaker with no screen, and which room: short answers, no links.
+- The prompt is told it's a speaker with no screen, and which room: short answers, no links. (The room is, now.)
+- It calls whoever's there what Settings says it calls them ("Family"), or else the household's name for the account.
+  Not the speaker's name: told both, the model used both.
 
 ## 6. "The lights" means this room's
 

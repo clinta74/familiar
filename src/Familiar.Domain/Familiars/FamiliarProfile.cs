@@ -19,7 +19,7 @@ public sealed class FamiliarProfile
 
     public string Name { get; set; } = "Pip";
 
-    /// <summary>What the familiar calls the user. Null means their username.</summary>
+    /// <summary>What the familiar calls the user. Null means what their household calls them, or else their username.</summary>
     public string? UserNickname { get; set; }
 
     /// <summary>0 reserved and matter-of-fact, 1 openly affectionate.</summary>

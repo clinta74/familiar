@@ -284,6 +284,23 @@ public sealed partial class SpeakerStore(
             ]);
     }
 
+    /// <summary>
+    /// What the familiar is told when someone talks to it through a speaker: where they are. It goes
+    /// beside what was said rather than in the persona, which is the same for every speaker and the
+    /// website, and so stays cached. What it calls them is the same everywhere too: given the speaker's
+    /// name to use as well, the model said both. Null for a device that isn't a speaker.
+    /// </summary>
+    public async Task<string?> NoteAsync(Guid accountId, Guid deviceId, CancellationToken ct)
+    {
+        await using var context = await db.CreateDbContextAsync(ct);
+        return await context.Speakers.AsNoTracking().FirstOrDefaultAsync(s => s.DeviceId == deviceId && s.AccountId == accountId, ct) switch
+        {
+            null => null,
+            { Room: { } room } => $"They're in the {room}, talking to you through the speaker there.",
+            var speaker => $"They're talking to you through the speaker called {speaker.Name}.",
+        };
+    }
+
     /// <summary>An uploaded wake word's model, for one of the account's speakers.</summary>
     public async Task<byte[]?> ModelAsync(Guid accountId, Guid id, CancellationToken ct)
     {

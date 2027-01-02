@@ -44,6 +44,7 @@ public sealed class ConversationTurns(
     PromptCalibration calibration,
     PictureReader pictureReader,
     ToolConfirmations confirmations,
+    Speakers.SpeakerStore speakers,
     ILogger<ConversationTurns> logger)
 {
     /// <summary>
@@ -450,7 +451,7 @@ public sealed class ConversationTurns(
             channel.Publish(EventTypes.State, new StateEvent(FamiliarState.Thinking));
 
             var profile = await store.ProfileAsync(accountId, ct);
-            var username = await store.UsernameAsync(accountId, ct);
+            var username = await store.CalledAsync(accountId, ct);
             var now = clock.GetUtcNow();
             var conversationId = userMessage?.ConversationId ?? (await store.CurrentAsync(accountId, ct)).Id;
             var history = await store.HistoryAsync(conversationId, userMessage?.Id ?? Guid.Empty, llmOptions.HistoryMessages, ct);
@@ -480,8 +481,11 @@ public sealed class ConversationTurns(
             // The devices it's about, if it is: after the tools, which bring the list up to date.
             var aboutHome = userMessage is null ? null
                 : await scope.ServiceProvider.GetRequiredService<Home.HomeAssistant>().NoteAsync(accountId, userMessage.Content, ct);
+            // And the room they're in, if it's through a speaker (docs/SPEAKERS.md).
+            var through = Guid.TryParse(request.From, out var device) ? await speakers.NoteAsync(accountId, device, ct) : null;
+            IReadOnlyList<string> notes = [.. new[] { through }.OfType<string>(), .. situation.Notes, .. new[] { aboutHome }.OfType<string>()];
             var context = new PromptContext(
-                profile, username, history, userMessage?.Content ?? "", now, request.Zone, aboutHome is null ? situation.Notes : [.. situation.Notes, aboutHome], situation.Memories,
+                profile, username, history, userMessage?.Content ?? "", now, request.Zone, notes, situation.Memories,
                 Familiars.AppearanceView.Parse(profile.Appearance).Look(), profile.HomePlace, image, toolNotes, pictureReadings);
 
             // Leaner by stages when it won't fit (Stages): the older replies' tool notes, fewer memories, newest kept.
