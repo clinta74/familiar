@@ -4,7 +4,7 @@
 set -e
 mkdir -p /w/trained
 python "$(dirname "$0")/config.py" "$1" "$2" "${3:-20000}"
-python -m microwakeword.model_train_eval --training_config="/w/trained/$1.yaml" --train 1 --restore_checkpoint 1 \
+python "$(dirname "$0")/steady.py" --training_config="/w/trained/$1.yaml" --train 1 --restore_checkpoint 1 \
   --test_tf_nonstreaming 0 --test_tflite_nonstreaming 0 --test_tflite_nonstreaming_quantized 0 \
   --test_tflite_streaming 0 --test_tflite_streaming_quantized 1 --use_weights best_weights \
   mixednet --pointwise_filters "64,64,64,64" --repeat_in_block "1,1,1,1" \

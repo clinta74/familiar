@@ -116,7 +116,7 @@ public sealed class CreateReminderTool(Scheduler scheduler, HouseholdStore house
                 [
                     .. Parameters(),
                     ("who", ToolSchema.Enum(
-                        $"Who to remind: \"{Me}\" for the user, which it is if left out; a name (\"remind {others[0]} to…\"); or \"{HouseholdStore.Everyone}\", the user too.",
+                        $"Who to remind: \"{Me}\" for the user, which it is if left out; a name (\"remind {others[0]} to…\"); or \"{HouseholdStore.Everyone}\", the user too, which is also \"the family\" and \"the household\".",
                         [Me, .. others, HouseholdStore.Everyone])),
                 ]),
                 ToolRisk.WriteOwn);
@@ -178,7 +178,7 @@ public sealed class CreateReminderTool(Scheduler scheduler, HouseholdStore house
 
         if (Who(arguments) is { } who)
         {
-            return await ForOthersAsync(context, who, text, due, ct);
+            return await ForOthersAsync(context, HouseholdStore.Meant(who, context.Asked), text, due, ct);
         }
 
         var job = await scheduler.AddAsync(new ScheduledJob

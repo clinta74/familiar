@@ -383,6 +383,28 @@ public sealed partial class HouseholdStore(IDbContextFactory<FamiliarDbContext> 
         }
     }
 
+    /// <summary>
+    /// Who the model's <paramref name="to"/> is, going by what the user said. "Tell the family" went
+    /// only to the home's account ("Home", "Household Computer"), its name being the nearest, and the
+    /// others weren't told though they'd been said to be. So that's everyone, unless they also said
+    /// the name it gave.
+    /// </summary>
+    internal static string Meant(string to, string? asked)
+    {
+        var name = Regex.Escape(to.Trim());
+
+        // Its whole name first: "the household computer" isn't the household.
+        var rest = name.Contains(@"\ ", StringComparison.Ordinal)
+            ? Regex.Replace(asked ?? "", $@"(?<!\w){name}(?!\w)", "\u0001", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)
+            : asked ?? "";
+        if (rest.Contains('\u0001', StringComparison.Ordinal) || !TheFamily().IsMatch(rest))
+        {
+            return to;
+        }
+
+        return Regex.IsMatch(TheFamily().Replace(rest, " "), $@"(?<!\w){name}(?!\w)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant) ? to : Everyone;
+    }
+
     internal static bool IsEveryone(string name) => EveryoneWords().IsMatch(name.Trim());
 
     private static IQueryable<HouseholdMember> MembersOf(FamiliarDbContext context, Guid householdId) =>
@@ -450,4 +472,8 @@ public sealed partial class HouseholdStore(IDbContextFactory<FamiliarDbContext> 
 
     [GeneratedRegex(@"^(everyone|everybody|all|all of them|the family|the household)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex EveryoneWords();
+
+    /// <summary>The lot of them, as who's being told: "tell the family", "a message to our household", not "the family calendar".</summary>
+    [GeneratedRegex(@"\b(tell|let|ask|remind|warn|message|inform|notify|to|for)\s+(all\s+)?(the|my|our)\s+(whole\s+|entire\s+)?(family|household)\b(?!\s+(calendar|list|shopping))", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex TheFamily();
 }

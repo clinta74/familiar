@@ -156,6 +156,22 @@ public sealed class HouseholdTests(PostgresFixture postgres)
         });
     }
 
+    [Theory]
+    [InlineData("Home", "Tell the family dinner's ready", "everyone")]
+    [InlineData("Family", "Tell the family dinner's ready", "everyone")]
+    [InlineData("Household", "let our household know I'm late", "everyone")]
+    [InlineData("Household Computer", "Tell the household dinner's ready", "everyone")]
+    [InlineData("Home", "send a message to the whole family that I'm late", "everyone")]
+    [InlineData("Household Computer", "Tell the household computer dinner's ready", "Household Computer")]
+    [InlineData("Household", "Tell Household dinner's ready", "Household")]
+    [InlineData("Home", "Tell home I'm on my way", "Home")]
+    [InlineData("Sam", "Tell Sam to remind the family about Friday", "Sam")]
+    [InlineData("Sam", "Tell her it's on the family calendar", "Sam")]
+    [InlineData("Sam", "Tell her to add it to the family calendar", "Sam")]
+    [InlineData("Sam", null, "Sam")]
+    public void The_family_is_everyone_whatever_the_homes_account_is_called(string to, string? asked, string meant) =>
+        Assert.Equal(meant, HouseholdStore.Meant(to, asked));
+
     [Fact]
     public async Task Two_people_telling_each_other_at_once_both_hear()
     {

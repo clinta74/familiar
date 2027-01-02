@@ -20,7 +20,11 @@ public sealed class MessageHouseholdTool(HouseholdStore store, IReadOnlyList<str
         "else: if they say to text someone and you have a tool for texts, use that. It goes at once; to have them told at a time, use create_reminder. You won't hear whether they've got it, or their answer: that comes as a message from them.",
         ToolSchema.Object(
             ["to", "message"],
-            ("to", ToolSchema.Enum("Who it's for. Call once for each if it's for some of them.", others.Count > 1 ? [.. others, HouseholdStore.Everyone] : [.. others])),
+            ("to", ToolSchema.Enum(
+                others.Count > 1
+                    ? $"Who it's for. \"The family\", \"the household\" and \"everybody\" are \"{HouseholdStore.Everyone}\". Call once for each if it's for some of them."
+                    : "Who it's for.",
+                 others.Count > 1 ? [.. others, HouseholdStore.Everyone] : [.. others])),
             ("message", ToolSchema.String("What to tell them, as the user would say it to them: \"dinner's ready\", \"can you pick up milk?\""))),
         ToolRisk.WriteOwn);
 
@@ -46,7 +50,7 @@ public sealed class MessageHouseholdTool(HouseholdStore store, IReadOnlyList<str
 
         try
         {
-            var sent = await store.SendAsync(context.AccountId, to, message, ct);
+            var sent = await store.SendAsync(context.AccountId, HouseholdStore.Meant(to, context.Asked), message, ct);
             return ToolResult.Success(
                 new JsonObject { ["ok"] = true, ["sent_to"] = new JsonArray([.. sent.Select(n => (JsonNode)JsonValue.Create(n))]), ["message"] = message },
                 $"Told {string.Join(", ", sent)}: “{message}”");
