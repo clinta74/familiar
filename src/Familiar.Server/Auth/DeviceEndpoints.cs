@@ -63,7 +63,8 @@ public static class DeviceEndpoints
         var account = result.Account!;
         var now = clock.GetUtcNow();
 
-        var live = await db.AccessTokens.CountAsync(t => t.AccountId == account.Id && t.RevokedAt == null && t.ExpiresAt > now, ct);
+        var live = await db.AccessTokens.CountAsync(
+            t => t.AccountId == account.Id && t.RevokedAt == null && t.ExpiresAt > now && !db.Speakers.Any(s => s.DeviceId == t.Id), ct);
         if (live >= options.DeviceTokensPerAccount)
         {
             return AuthEndpoints.Error(

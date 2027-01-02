@@ -143,7 +143,7 @@ src/
   Familiar.Persistence/   EF Core 10 + Npgsql, migrations, snake_case naming
   Familiar.Server/        ASP.NET Core: auth, health, (later) conversation, tools, scheduler
 client/                   React 19 + Vite + TypeScript, nginx image
-speaker/                  the room speaker, for a Raspberry Pi (docs/DEVICES.md)
+speaker/                  the room speaker, for a Raspberry Pi (docs/DEVICES.md, docs/SPEAKERS.md)
 tests/                    xUnit + Testcontainers
 tools/ollama/             Modelfile, create-models.sh, bake-off
 tools/backup/             verified nightly pg_dump sidecar

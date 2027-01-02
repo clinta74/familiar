@@ -119,6 +119,10 @@ builder.Services.AddSingleton<Familiar.Server.Home.HomeAssistant>();
 builder.Services.AddSingleton<HouseholdStore>();
 builder.Services.AddHostedService<HouseholdDelivery>();
 
+// Speakers in rooms (docs/SPEAKERS.md).
+builder.Services.AddSingleton<Familiar.Server.Speakers.SpeakerCodes>();
+builder.Services.AddSingleton<Familiar.Server.Speakers.SpeakerStore>();
+
 builder.Services.AddSingleton<ConversationHub>();
 builder.Services.AddSingleton<ConversationStore>();
 builder.Services.AddSingleton<ConversationTurns>();
@@ -153,6 +157,7 @@ await StartupMigrator.MigrateAsync(app.Services, migrationBudget, logger, app.Li
 // partition on the user.
 app.UseForwardedHeaders();
 app.UseAuthentication();
+app.UseMiddleware<Familiar.Server.Speakers.SpeakerLimits>();
 app.UseAuthorization();
 app.UseRateLimiter();
 
@@ -169,6 +174,7 @@ app.MapNotificationEndpoints();
 app.MapMemoryEndpoints();
 app.MapShoppingEndpoints();
 app.MapHouseholdEndpoints();
+Familiar.Server.Speakers.SpeakerEndpoints.MapSpeakerEndpoints(app);
 app.MapCalendarEndpoints();
 app.MapHookEndpoints();
 app.MapMcpEndpoints();

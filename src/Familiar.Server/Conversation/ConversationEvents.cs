@@ -34,6 +34,9 @@ public static class EventTypes
     public const string Shopping = "shopping";
     public const string Notify = "notify";
     public const string ToolInvoke = "tool.invoke";
+
+    /// <summary>For one speaker in a room: its settings changed, or make yourself heard.</summary>
+    public const string Speaker = "speaker";
 }
 
 public enum FamiliarState

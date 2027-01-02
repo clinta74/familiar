@@ -13,6 +13,7 @@ internal sealed class HouseholdConfiguration : IEntityTypeConfiguration<Househol
         builder.ToTable("Households");
         builder.Property(h => h.Id).HasDefaultValueSql("uuidv7()");
         builder.Property(h => h.Name).HasMaxLength(Household.MaxName).IsRequired();
+        builder.HasOne<Account>().WithMany().HasForeignKey(h => h.HomeAccountId).OnDelete(DeleteBehavior.SetNull);
     }
 }
 

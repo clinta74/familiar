@@ -87,6 +87,10 @@
       "constant": "Notify",
       "payload": "NotifyEvent"
     },
+    "speaker": {
+      "constant": "Speaker",
+      "payload": "SpeakerEvent"
+    },
     "cleared": {
       "constant": "Cleared",
       "payload": null
@@ -1135,6 +1139,18 @@
         "invited"
       ]
     },
+    "HouseholdHomeRequest": {
+      "type": "object",
+      "properties": {
+        "home": {
+          "description": "Whether the account asking is the home's, which its speakers belong to.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "home"
+      ]
+    },
     "HouseholdInvitationView": {
       "description": "An invitation to join a household, as the person asked sees it.",
       "type": "object",
@@ -1233,6 +1249,14 @@
         "canRemove": {
           "description": "The person asking can take them out of it (themselves, or anyone if they've been in it longest).",
           "type": "boolean"
+        },
+        "home": {
+          "description": "Theirs is the home's account, which its speakers belong to.",
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "default": null
         }
       },
       "required": [
@@ -2447,6 +2471,24 @@
         "got"
       ]
     },
+    "SoundDevice": {
+      "description": "A microphone or loudspeaker a speaker has.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "Its ALSA name, e.g. plughw:CARD=Headset,DEV=0.",
+          "type": "string"
+        },
+        "name": {
+          "description": "What to call it.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ]
+    },
     "SoundEffect": {
       "description": "A sound effect, not a voice: made by the clients themselves (synthesised, so nothing to fetch), the same whichever voice the familiar has. Vocal sounds (a giggle, a gasp) come later, in its voice.",
       "type": "string",
@@ -2474,6 +2516,300 @@
       },
       "required": [
         "sound"
+      ]
+    },
+    "SpeakerCodeRequest": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "description": "A new speaker's name.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "room": {
+          "description": "The room it's in.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "speakerId": {
+          "description": "In place of those: one that's here already, to sign in again.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "uuid",
+          "default": null
+        }
+      },
+      "required": []
+    },
+    "SpeakerCodeView": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "description": "To type on the speaker.",
+          "type": "string"
+        },
+        "expiresAt": {
+          "description": "It's no good after this, or once it's been used.",
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "code",
+        "expiresAt"
+      ]
+    },
+    "SpeakerEvent": {
+      "description": "Something for one speaker, on its account's stream. Everything else there ignores it.",
+      "type": "object",
+      "properties": {
+        "speakerId": {
+          "description": "Which.",
+          "type": "string",
+          "format": "uuid"
+        },
+        "deviceId": {
+          "description": "Its sign-in.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "uuid"
+        },
+        "action": {
+          "description": "changed: ask how you should be set. chime: play the tone.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "speakerId",
+        "deviceId",
+        "action"
+      ]
+    },
+    "SpeakerRequest": {
+      "description": "How a speaker should be. Left out, a setting stays as it is; the name and room are always given.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "room": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "wakeWords": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "default": null
+        },
+        "volume": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "default": null
+        },
+        "sounds": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "default": null
+        },
+        "followUp": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "default": null
+        },
+        "microphone": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
+        "loudspeaker": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "name",
+        "room"
+      ]
+    },
+    "SpeakerView": {
+      "description": "A speaker, for Settings.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "Which.",
+          "type": "string",
+          "format": "uuid"
+        },
+        "name": {
+          "description": "What it's called.",
+          "type": "string"
+        },
+        "room": {
+          "description": "The room it's in, once someone's said.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "online": {
+          "description": "It's connected now.",
+          "type": "boolean"
+        },
+        "upToDate": {
+          "description": "It's working to the latest settings; if not, it will when it next can.",
+          "type": "boolean"
+        },
+        "wakeWords": {
+          "description": "The keys of what it's set to listen for (see WakeWordView).",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "volume": {
+          "description": "0-100.",
+          "type": "integer"
+        },
+        "sounds": {
+          "description": "The little tones when it starts listening or didn't catch something.",
+          "type": "boolean"
+        },
+        "followUp": {
+          "description": "It listens for the answer when it asks something.",
+          "type": "boolean"
+        },
+        "microphone": {
+          "description": "The one it's set to use, or \"default\".",
+          "type": "string"
+        },
+        "loudspeaker": {
+          "description": "The one it's set to use, or \"default\".",
+          "type": "string"
+        },
+        "microphones": {
+          "description": "The ones it has.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SoundDevice"
+          }
+        },
+        "loudspeakers": {
+          "description": "The ones it has.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SoundDevice"
+          }
+        },
+        "version": {
+          "description": "Its program's.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "problem": {
+          "description": "What it couldn't do, if anything.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "reportedAt": {
+          "description": "When it last said how it was.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "room",
+        "online",
+        "upToDate",
+        "wakeWords",
+        "volume",
+        "sounds",
+        "followUp",
+        "microphone",
+        "loudspeaker",
+        "microphones",
+        "loudspeakers",
+        "version",
+        "problem",
+        "reportedAt"
+      ]
+    },
+    "SpeakersView": {
+      "type": "object",
+      "properties": {
+        "speakers": {
+          "description": "By room.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SpeakerView"
+          }
+        },
+        "wakeWords": {
+          "description": "The ones to choose from.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/WakeWordView"
+          }
+        },
+        "rooms": {
+          "description": "The rooms to choose from: Home Assistant's, and any a speaker's in.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "homeAccount": {
+          "description": "Who in the household the speakers belong to, if it isn't the person asking.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "speakers",
+        "wakeWords",
+        "rooms",
+        "homeAccount"
       ]
     },
     "SpokenWord": {
@@ -2849,6 +3185,55 @@
         "authors",
         "licence",
         "commercialUse"
+      ]
+    },
+    "WakeWordRequest": {
+      "type": "object",
+      "properties": {
+        "manifest": {
+          "description": "The model's .json, as text.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "model": {
+          "description": "The .tflite, in base64.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "manifest",
+        "model"
+      ]
+    },
+    "WakeWordView": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "description": "What a speaker's settings call it.",
+          "type": "string"
+        },
+        "phrase": {
+          "description": "What to say.",
+          "type": "string"
+        },
+        "uploadedId": {
+          "description": "To remove it by, if it was uploaded; null for one that comes with the speaker.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "uuid"
+        }
+      },
+      "required": [
+        "key",
+        "phrase",
+        "uploadedId"
       ]
     },
     "WebhookRequest": {

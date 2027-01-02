@@ -375,6 +375,12 @@ data class HouseholdDetailView(
     val invited: List<HouseholdInvitedView>,
 )
 
+@Serializable
+data class HouseholdHomeRequest(
+    /** Whether the account asking is the home's, which its speakers belong to. */
+    val home: Boolean,
+)
+
 /** An invitation to join a household, as the person asked sees it. */
 @Serializable
 data class HouseholdInvitationView(
@@ -421,6 +427,8 @@ data class HouseholdMemberView(
      * longest).
      */
     val canRemove: Boolean,
+    /** Theirs is the home's account, which its speakers belong to. */
+    val home: Boolean? = null,
 )
 
 @Serializable
@@ -884,6 +892,15 @@ data class ShoppingTickRequest(
     val got: Boolean,
 )
 
+/** A microphone or loudspeaker a speaker has. */
+@Serializable
+data class SoundDevice(
+    /** Its ALSA name, e.g. plughw:CARD=Headset,DEV=0. */
+    val id: String,
+    /** What to call it. */
+    val name: String,
+)
+
 /**
  * A sound effect, not a voice: made by the clients themselves (synthesised, so nothing to fetch),
  * the same whichever voice the familiar has. Vocal sounds (a giggle, a gasp) come later, in its
@@ -907,6 +924,97 @@ object SoundEffect {
 @Serializable
 data class SoundEvent(
     val sound: String,
+)
+
+@Serializable
+data class SpeakerCodeRequest(
+    /** A new speaker's name. */
+    val name: String? = null,
+    /** The room it's in. */
+    val room: String? = null,
+    /** In place of those: one that's here already, to sign in again. */
+    val speakerId: String? = null,
+)
+
+@Serializable
+data class SpeakerCodeView(
+    /** To type on the speaker. */
+    val code: String,
+    /** It's no good after this, or once it's been used. */
+    val expiresAt: String,
+)
+
+/** Something for one speaker, on its account's stream. Everything else there ignores it. */
+@Serializable
+data class SpeakerEvent(
+    /** Which. */
+    val speakerId: String,
+    /** Its sign-in. */
+    val deviceId: String? = null,
+    /** changed: ask how you should be set. chime: play the tone. */
+    val action: String,
+)
+
+/** How a speaker should be. Left out, a setting stays as it is; the name and room are always given. */
+@Serializable
+data class SpeakerRequest(
+    val name: String? = null,
+    val room: String? = null,
+    val wakeWords: List<String>? = null,
+    val volume: Int? = null,
+    val sounds: Boolean? = null,
+    val followUp: Boolean? = null,
+    val microphone: String? = null,
+    val loudspeaker: String? = null,
+)
+
+/** A speaker, for Settings. */
+@Serializable
+data class SpeakerView(
+    /** Which. */
+    val id: String,
+    /** What it's called. */
+    val name: String,
+    /** The room it's in, once someone's said. */
+    val room: String? = null,
+    /** It's connected now. */
+    val online: Boolean,
+    /** It's working to the latest settings; if not, it will when it next can. */
+    val upToDate: Boolean,
+    /** The keys of what it's set to listen for (see WakeWordView). */
+    val wakeWords: List<String>,
+    /** 0-100. */
+    val volume: Int,
+    /** The little tones when it starts listening or didn't catch something. */
+    val sounds: Boolean,
+    /** It listens for the answer when it asks something. */
+    val followUp: Boolean,
+    /** The one it's set to use, or "default". */
+    val microphone: String,
+    /** The one it's set to use, or "default". */
+    val loudspeaker: String,
+    /** The ones it has. */
+    val microphones: List<SoundDevice>,
+    /** The ones it has. */
+    val loudspeakers: List<SoundDevice>,
+    /** Its program's. */
+    val version: String? = null,
+    /** What it couldn't do, if anything. */
+    val problem: String? = null,
+    /** When it last said how it was. */
+    val reportedAt: String? = null,
+)
+
+@Serializable
+data class SpeakersView(
+    /** By room. */
+    val speakers: List<SpeakerView>,
+    /** The ones to choose from. */
+    val wakeWords: List<WakeWordView>,
+    /** The rooms to choose from: Home Assistant's, and any a speaker's in. */
+    val rooms: List<String>,
+    /** Who in the household the speakers belong to, if it isn't the person asking. */
+    val homeAccount: String? = null,
 )
 
 @Serializable
@@ -1048,6 +1156,24 @@ data class VrmInfo(
 )
 
 @Serializable
+data class WakeWordRequest(
+    /** The model's .json, as text. */
+    val manifest: String? = null,
+    /** The .tflite, in base64. */
+    val model: String? = null,
+)
+
+@Serializable
+data class WakeWordView(
+    /** What a speaker's settings call it. */
+    val key: String,
+    /** What to say. */
+    val phrase: String,
+    /** To remove it by, if it was uploaded; null for one that comes with the speaker. */
+    val uploadedId: String? = null,
+)
+
+@Serializable
 data class WebhookRequest(
     val name: String? = null,
     val url: String? = null,
@@ -1098,6 +1224,7 @@ object EventTypes {
     const val JOBS = "jobs"
     const val SHOPPING = "shopping"
     const val NOTIFY = "notify"
+    const val SPEAKER = "speaker"
     const val CLEARED = "cleared"
     const val RESYNC = "resync"
 }

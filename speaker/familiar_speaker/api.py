@@ -59,12 +59,25 @@ class FamiliarApi:
         self._zone = urllib.parse.quote(time_zone, safe="")
         self._tls = ssl.create_default_context(cafile=ca_file or None) if url.startswith("https:") else None
 
-    def sign_in(self, username: str, password: str, device_name: str) -> str:
-        """A long-lived token for this device. The password isn't kept."""
-        body = json.dumps({"username": username, "password": password, "deviceName": device_name}).encode()
-        with self._open("POST", "/api/auth/devices/login", body, "application/json") as response:
-            self._token = json.load(response)["token"]
-        return self._token
+    def sign_in(self, code: str) -> dict:
+        """Uses a code from the website: a long-lived token for this speaker, its name and its room."""
+        body = json.dumps({"code": code}).encode()
+        with self._open("POST", "/api/auth/devices/speaker", body, "application/json") as response:
+            return json.load(response)
+
+    def report(self, status: dict) -> dict:
+        """How the speaker is, answered with how it should be."""
+        body = json.dumps(status).encode()
+        with self._open("PUT", "/api/speaker/status", body, "application/json") as response:
+            return json.load(response)
+
+    def wake_word(self, word_id: str, most: int) -> bytes:
+        """An uploaded wake word's model."""
+        with self._open("GET", f"/api/speaker/wake-words/{urllib.parse.quote(word_id, safe='')}") as response:
+            data = response.read(most + 1)
+        if len(data) > most:
+            raise ValueError("That's too big to be a wake word.")
+        return data
 
     def send_spoken(self, wav: bytes, over_reply: bool) -> str | None:
         """What was said. Returns the message's id, or None if there were no words in it."""
@@ -109,7 +122,7 @@ class FamiliarApi:
                             return
             except ApiError as error:
                 if error.status == 401:
-                    log.error("The server has signed this speaker out. Run `familiar-speaker setup` again.")
+                    log.error("The server has signed this speaker out. Get a code from Settings > Speakers, and run `familiar-speaker setup`.")
                     wait = 60.0
                 else:
                     log.warning("The server answered %s: %s", error.status, error)

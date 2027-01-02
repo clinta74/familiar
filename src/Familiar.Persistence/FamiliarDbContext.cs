@@ -8,6 +8,7 @@ using Familiar.Domain.Memories;
 using Familiar.Domain.Notifications;
 using Familiar.Domain.Scheduling;
 using Familiar.Domain.Shopping;
+using Familiar.Domain.Speakers;
 using Familiar.Domain.Tools;
 using Familiar.Persistence.Configurations;
 using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
@@ -65,6 +66,10 @@ public sealed class FamiliarDbContext(DbContextOptions<FamiliarDbContext> option
     public DbSet<HouseholdMessage> HouseholdMessages => Set<HouseholdMessage>();
 
     public DbSet<HouseholdEvent> HouseholdEvents => Set<HouseholdEvent>();
+
+    public DbSet<Speaker> Speakers => Set<Speaker>();
+
+    public DbSet<WakeWord> WakeWords => Set<WakeWord>();
 
     public DbSet<CalendarSource> CalendarSources => Set<CalendarSource>();
 

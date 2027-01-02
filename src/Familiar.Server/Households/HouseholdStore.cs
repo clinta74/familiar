@@ -10,7 +10,8 @@ namespace Familiar.Server.Households;
 /// <param name="JoinedAt">When they joined.</param>
 /// <param name="You">It's the person asking.</param>
 /// <param name="CanRemove">The person asking can take them out of it (themselves, or anyone if they've been in it longest).</param>
-public sealed record HouseholdMemberView(Guid AccountId, string Name, DateTimeOffset JoinedAt, bool You, bool CanRemove);
+/// <param name="Home">Theirs is the home's account, which its speakers belong to.</param>
+public sealed record HouseholdMemberView(Guid AccountId, string Name, DateTimeOffset JoinedAt, bool You, bool CanRemove, bool? Home = null);
 
 /// <param name="Id">The invitation.</param>
 /// <param name="Username">Who was asked.</param>
@@ -93,7 +94,7 @@ public sealed partial class HouseholdStore(IDbContextFactory<FamiliarDbContext> 
             var longest = members[0].AccountId == accountId;
             detail = new HouseholdDetailView(
                 household.Id, household.Name,
-                [.. members.Select(m => new HouseholdMemberView(m.AccountId, m.Name, m.JoinedAt, m.AccountId == accountId, longest || m.AccountId == accountId))],
+                [.. members.Select(m => new HouseholdMemberView(m.AccountId, m.Name, m.JoinedAt, m.AccountId == accountId, longest || m.AccountId == accountId, m.AccountId == household.HomeAccountId))],
                 invited);
         }
 
@@ -129,6 +130,23 @@ public sealed partial class HouseholdStore(IDbContextFactory<FamiliarDbContext> 
         await using var context = await db.CreateDbContextAsync(ct);
         (await MemberAsync(context, accountId, ct)).Name = wanted;
         await SaveAsync(context, Taken(wanted), ct);
+    }
+
+    /// <summary>
+    /// Makes their own account the home's, or stops it being. Only ever their own: it lets everyone in
+    /// the household look after its speakers.
+    /// </summary>
+    public async Task BeHomeAsync(Guid accountId, bool home, CancellationToken ct)
+    {
+        await using var context = await db.CreateDbContextAsync(ct);
+        var me = await MemberAsync(context, accountId, ct);
+        if (await context.Households
+            .Where(h => h.Id == me.HouseholdId && (h.HomeAccountId == null || h.HomeAccountId == accountId
+                || !context.HouseholdMembers.Any(m => m.AccountId == h.HomeAccountId && m.HouseholdId == h.Id)))
+            .ExecuteUpdateAsync(h => h.SetProperty(x => x.HomeAccountId, home ? accountId : null), ct) == 0)
+        {
+            throw new HouseholdException("Someone else's is the home's account. They'd have to give that up first.");
+        }
     }
 
     public async Task InviteAsync(Guid accountId, string? username, CancellationToken ct)
@@ -214,6 +232,8 @@ public sealed partial class HouseholdStore(IDbContextFactory<FamiliarDbContext> 
         }
 
         await context.HouseholdMembers.Where(m => m.AccountId == memberId && m.HouseholdId == me.HouseholdId).ExecuteDeleteAsync(ct);
+        await context.Households.Where(h => h.Id == me.HouseholdId && h.HomeAccountId == memberId)
+            .ExecuteUpdateAsync(h => h.SetProperty(x => x.HomeAccountId, (Guid?)null), ct);
         await context.Households
             .Where(h => h.Id == me.HouseholdId && !context.HouseholdMembers.Any(m => m.HouseholdId == h.Id))
             .ExecuteDeleteAsync(ct);

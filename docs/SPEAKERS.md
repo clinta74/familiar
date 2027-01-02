@@ -1,6 +1,6 @@
 # Familiar — Speakers in the home
 
-**Status: started (2027-01-01).** How several speakers work as one home: one account they all belong to,
+**Status: part A built (2027-01-01), to be tried on the Pi in use. B to E to come.** How several speakers work as one home: one account they all belong to,
 each in its room, looked after together from Settings. The hardware, households and why there's a
 speaker at all are in [DEVICES.md](DEVICES.md); the program that runs on the Pi is in
 [speaker/](../speaker/README.md).
@@ -68,8 +68,8 @@ connects, it's given a row from what it knows of itself (its name; no room yet),
 ## 4. Settings reaching the speaker
 
 - A change is saved, then `speaker.changed` goes out on the stream with the speaker's id, and nothing else.
-  The speaker asks for its settings (`GET /api/speaker`), does them, and reports back (`PUT /api/speaker/status`).
-  It asks each time it connects as well, so one that was off catches up.
+  The speaker says how it is (`PUT /api/speaker/status`) and is answered with how it should be; it does that, and
+  says so the same way. It asks each time it connects as well, so one that was off catches up.
 - **Something that doesn't work is undone.** A microphone that won't open, or a wake word that won't load:
   it goes back to what worked, and says so, and Settings shows it. A wrong choice must not need a trip to
   the Pi to put right.
@@ -77,8 +77,11 @@ connects, it's given a row from what it knows of itself (its name; no room yet),
 
 **Wake words.** Settings lists the built-in ones and any uploaded: a microWakeWord model's `.json` and
 `.tflite`. The server checks that they're what they say (a TensorFlow Lite file under 300 KB; the numbers in
-the `.json` within reason) and keeps them under a name of its own. A speaker downloads the ones it's set to, and checks each
-against its SHA-256. A model is read by TensorFlow's own code on the Pi, so only upload ones from somewhere trusted.
+the `.json` within reason) and keeps them under a name of its own. A speaker downloads the ones it's set to, checks each
+against its SHA-256, and loads it in a program of its own first, so that a bad one can't take the speaker down. A model is read by TensorFlow's own code on the Pi, so only upload ones from somewhere trusted.
+
+Changing the home account's password signs its speakers out, as it does its phones. "Sign in again" in Settings
+gives a code that brings one back with its settings.
 
 ## 5. A conversation for each speaker
 

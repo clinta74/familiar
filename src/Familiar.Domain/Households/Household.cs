@@ -16,6 +16,12 @@ public sealed class Household
 
     public required string Name { get; set; }
 
+    /// <summary>
+    /// The member whose account is the home's: its speakers are theirs, and everyone in the household
+    /// can look after them (docs/SPEAKERS.md). Null until one of them takes the job.
+    /// </summary>
+    public Guid? HomeAccountId { get; set; }
+
     public DateTimeOffset CreatedAt { get; init; }
 }
 

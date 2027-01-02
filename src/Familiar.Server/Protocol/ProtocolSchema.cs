@@ -49,6 +49,7 @@ public static class ProtocolCatalog
         (EventTypes.Jobs, typeof(JobsEvent)),
         (EventTypes.Shopping, typeof(Shopping.ShoppingEvent)),
         (EventTypes.Notify, typeof(NotifyEvent)),
+        (EventTypes.Speaker, typeof(Speakers.SpeakerEvent)),
         (EventTypes.Cleared, null),
         (EventTypes.Resync, null),
     ];
@@ -112,6 +113,14 @@ public static class ProtocolCatalog
         typeof(Households.CreateHouseholdRequest),
         typeof(Households.HouseholdNameRequest),
         typeof(Households.HouseholdInviteRequest),
+        typeof(Households.HouseholdHomeRequest),
+
+        // The speakers in the home.
+        typeof(Speakers.SpeakersView),
+        typeof(Speakers.SpeakerRequest),
+        typeof(Speakers.SpeakerCodeRequest),
+        typeof(Speakers.SpeakerCodeView),
+        typeof(Speakers.WakeWordRequest),
 
         // Timers, reminders and notifications.
         typeof(JobView),

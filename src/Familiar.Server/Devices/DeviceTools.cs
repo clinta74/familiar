@@ -102,6 +102,9 @@ public sealed class DeviceTools(ConversationHub hub, TimeProvider clock, IConfig
         return (session, new Disconnect(() => _sessions.TryRemove(session.ConnectionId, out _)));
     }
 
+    /// <summary>Whether a device has the stream open now.</summary>
+    public bool IsConnected(Guid? deviceId) => deviceId is not null && _sessions.Values.Any(s => s.DeviceId == deviceId);
+
     /// <summary>
     /// The connected device that should do this: the one the message came from (<paramref name="from"/>:
     /// its device id, or <see cref="DeviceCapabilities.FromBrowser"/>) if it can, otherwise the most

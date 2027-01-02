@@ -861,6 +861,10 @@ namespace Familiar.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
 
+                    b.Property<Guid?>("HomeAccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("home_account_id");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(40)
@@ -869,6 +873,9 @@ namespace Familiar.Persistence.Migrations
 
                     b.HasKey("Id")
                         .HasName("pk_households");
+
+                    b.HasIndex("HomeAccountId")
+                        .HasDatabaseName("ix_households_home_account_id");
 
                     b.ToTable("households", (string)null);
                 });
@@ -1284,6 +1291,156 @@ namespace Familiar.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Familiar.Domain.Speakers.Speaker", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasDefaultValueSql("uuidv7()");
+
+                    b.Property<Guid>("AccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("account_id");
+
+                    b.Property<int>("AppliedRevision")
+                        .HasColumnType("integer")
+                        .HasColumnName("applied_revision");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid?>("DeviceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("device_id");
+
+                    b.Property<string>("DevicesJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("devices_json");
+
+                    b.Property<bool>("FollowUp")
+                        .HasColumnType("boolean")
+                        .HasColumnName("follow_up");
+
+                    b.Property<string>("Loudspeaker")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("loudspeaker");
+
+                    b.Property<string>("Microphone")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("microphone");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("name");
+
+                    b.Property<string>("Problem")
+                        .HasMaxLength(300)
+                        .HasColumnType("character varying(300)")
+                        .HasColumnName("problem");
+
+                    b.Property<DateTimeOffset?>("ReportedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("reported_at");
+
+                    b.Property<int>("Revision")
+                        .HasColumnType("integer")
+                        .HasColumnName("revision");
+
+                    b.Property<string>("Room")
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("room");
+
+                    b.Property<bool>("Sounds")
+                        .HasColumnType("boolean")
+                        .HasColumnName("sounds");
+
+                    b.Property<string>("Version")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("version");
+
+                    b.Property<int>("Volume")
+                        .HasColumnType("integer")
+                        .HasColumnName("volume");
+
+                    b.PrimitiveCollection<List<string>>("WakeWords")
+                        .IsRequired()
+                        .HasColumnType("text[]")
+                        .HasColumnName("wake_words");
+
+                    b.HasKey("Id")
+                        .HasName("pk_speakers");
+
+                    b.HasIndex("AccountId")
+                        .HasDatabaseName("ix_speakers_account_id");
+
+                    b.HasIndex("DeviceId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_speakers_device_id");
+
+                    b.ToTable("speakers", (string)null);
+                });
+
+            modelBuilder.Entity("Familiar.Domain.Speakers.WakeWord", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id")
+                        .HasDefaultValueSql("uuidv7()");
+
+                    b.Property<Guid>("AccountId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("account_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<double>("Cutoff")
+                        .HasColumnType("double precision")
+                        .HasColumnName("cutoff");
+
+                    b.Property<byte[]>("Model")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("model");
+
+                    b.Property<string>("Phrase")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)")
+                        .HasColumnName("phrase");
+
+                    b.Property<string>("Sha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)")
+                        .HasColumnName("sha256");
+
+                    b.Property<int>("Window")
+                        .HasColumnType("integer")
+                        .HasColumnName("window");
+
+                    b.HasKey("Id")
+                        .HasName("pk_wake_words");
+
+                    b.HasIndex("AccountId")
+                        .HasDatabaseName("ix_wake_words_account_id");
+
+                    b.ToTable("wake_words", (string)null);
+                });
+
             modelBuilder.Entity("Familiar.Domain.Tools.ToolInvocation", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1566,6 +1723,15 @@ namespace Familiar.Persistence.Migrations
                         .HasConstraintName("fk_webhooks_accounts_account_id");
                 });
 
+            modelBuilder.Entity("Familiar.Domain.Households.Household", b =>
+                {
+                    b.HasOne("Familiar.Domain.Accounts.Account", null)
+                        .WithMany()
+                        .HasForeignKey("HomeAccountId")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("fk_households_accounts_home_account_id");
+                });
+
             modelBuilder.Entity("Familiar.Domain.Households.HouseholdEvent", b =>
                 {
                     b.HasOne("Familiar.Domain.Accounts.Account", null)
@@ -1687,6 +1853,32 @@ namespace Familiar.Persistence.Migrations
                         .HasForeignKey("HouseholdId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .HasConstraintName("fk_shopping_items_households_household_id");
+                });
+
+            modelBuilder.Entity("Familiar.Domain.Speakers.Speaker", b =>
+                {
+                    b.HasOne("Familiar.Domain.Accounts.Account", null)
+                        .WithMany()
+                        .HasForeignKey("AccountId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_speakers_accounts_account_id");
+
+                    b.HasOne("Familiar.Domain.Accounts.AccessToken", null)
+                        .WithMany()
+                        .HasForeignKey("DeviceId")
+                        .OnDelete(DeleteBehavior.SetNull)
+                        .HasConstraintName("fk_speakers_access_tokens_device_id");
+                });
+
+            modelBuilder.Entity("Familiar.Domain.Speakers.WakeWord", b =>
+                {
+                    b.HasOne("Familiar.Domain.Accounts.Account", null)
+                        .WithMany()
+                        .HasForeignKey("AccountId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_wake_words_accounts_account_id");
                 });
 
             modelBuilder.Entity("Familiar.Domain.Tools.ToolInvocation", b =>

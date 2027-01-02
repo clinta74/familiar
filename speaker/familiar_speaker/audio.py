@@ -4,6 +4,7 @@ with Raspberry Pi OS or its packages, so there's no audio library to build on a 
 """
 
 import array
+import functools
 import io
 import logging
 import math
@@ -28,6 +29,8 @@ CHUNK = PLAY_BYTES_PER_SECOND // 50
 # How far what's been written is ahead of what's been heard: aplay's own buffer, and the pipe to it.
 OUTPUT_BUFFER_MS = 150
 PIPE_BYTES = 4096
+
+FIRST_SOUND_SECONDS = 8.0
 
 
 def wav(pcm: bytes) -> bytes:
@@ -59,20 +62,72 @@ DIDNT_CATCH = tone([(440, 0.09), (330, 0.16)])
 CHIME = tone([(880, 0.25), (1318.5, 0.7)], level=0.25)
 
 
+@functools.lru_cache(maxsize=8)
+def quieter(pcm: bytes, volume: int) -> bytes:
+    """A tone at this volume, 0-100. Kept: a chime takes a Pi 2B a quarter of a second."""
+    if volume >= 100:
+        return pcm
+    samples = array.array("h", pcm)
+    gain = _gain(volume)
+    return array.array("h", (int(s * gain) for s in samples)).tobytes()
+
+
+def _gain(volume: int) -> float:
+    """Ears hear in ratios: squared, half way along the slider sounds about half as loud."""
+    return (min(100, max(0, volume)) / 100) ** 2
+
+
+def devices(program: str) -> list[dict]:
+    """
+    What `arecord` or `aplay` can use, to choose from. Only the "plughw" ones: they take any rate, and
+    the rest are other ways to the same cards.
+    """
+    try:
+        listed = subprocess.run([program, "-L"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=10).stdout
+    except (OSError, subprocess.SubprocessError):
+        return []
+    return parse_devices(listed.decode("utf-8", "replace"))
+
+
+def parse_devices(listed: str) -> list[dict]:
+    found: list[dict] = []
+    lines = listed.splitlines()
+    for line, after in zip(lines, [*lines[1:], ""]):
+        if line.startswith("plughw:"):
+            # "bcm2835 Headphones, bcm2835 Headphones": the card, then the part of it.
+            card = after.strip().split(", ")[0] if after.startswith(" ") else ""
+            found.append({"id": line.strip(), "name": card or line.strip()})
+    return found
+
+
+def works(device: str) -> bool:
+    """Plays the little tone through a loudspeaker, to try it."""
+    command = ["aplay", "-q", "-D", device, "-t", "raw", "-f", "S16_LE", "-r", str(PLAY_RATE), "-c", "2"]
+    try:
+        return subprocess.run(command, input=LISTENING, timeout=10).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
 def microphone(device: str) -> Iterator[bytes]:
     """The microphone, a frame at a time, for as long as it's there."""
     command = ["arecord", "-q", "-D", device, "-t", "raw", "-f", "S16_LE", "-r", str(SAMPLE_RATE), "-c", "1"]
     process = subprocess.Popen(command, stdout=subprocess.PIPE)
+    # One that opens and then says nothing at all would be waited on for ever.
+    silent = threading.Timer(FIRST_SOUND_SECONDS, process.kill)
+    silent.start()
     try:
         while len(frame := process.stdout.read(FRAME_BYTES)) == FRAME_BYTES:
+            silent.cancel()
             yield frame
     finally:
+        silent.cancel()
         process.kill()
         process.wait()
 
 
-def decode(mp3: bytes) -> bytes:
-    command = ["mpg123", "-q", "-s", "-r", str(PLAY_RATE), "--stereo", "-e", "s16", "-"]
+def decode(mp3: bytes, volume: int = 100) -> bytes:
+    command = ["mpg123", "-q", "-s", "-f", str(max(1, int(32768 * _gain(volume)))), "-r", str(PLAY_RATE), "--stereo", "-e", "s16", "-"]
     return subprocess.run(command, input=mp3, stdout=subprocess.PIPE, check=True, timeout=30).stdout
 
 

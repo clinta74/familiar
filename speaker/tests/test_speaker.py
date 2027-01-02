@@ -1,5 +1,7 @@
 """Everything but the sound card and the two models, which stand in here: `python -m unittest` in speaker/."""
 
+import array
+import hashlib
 import json
 import tempfile
 import threading
@@ -12,6 +14,7 @@ from familiar_speaker import audio, config
 from familiar_speaker.api import ApiError, Event, FamiliarApi, parse_events
 from familiar_speaker.audio import PLAY_BYTES_PER_SECOND, Clip, Player
 from familiar_speaker.detect import FRAME_BYTES, FRAME_MS, Heard, Once, SpeechDetector
+from familiar_speaker.remote import Remote
 from familiar_speaker.session import ANSWER_SECONDS, LISTEN_SECONDS, Session, State
 
 QUIET = bytes(FRAME_BYTES)
@@ -173,7 +176,7 @@ class SessionTests(unittest.TestCase):
         self.played = []
         self.api = FakeApi()
         self.player = Player(lambda: FakeOutput(self.played))
-        self.session = Session(self.api, FakeModel(), FakeModel(), self.player, decode=lambda mp3: mp3,
+        self.session = Session(self.api, FakeModel(), FakeModel(), self.player, decode=lambda mp3, volume: mp3,
                                clock=lambda: self.now)
         self.player.on_idle = self.session.on_player_idle
 
@@ -261,7 +264,7 @@ class SessionTests(unittest.TestCase):
     def test_the_wake_word_stops_a_reply_and_says_what_was_heard(self):
         self.player = Player(lambda: FakeOutput(self.played, speed=1.0))
         self.session = Session(self.api, FakeModel(), FakeModel(), self.player,
-                               decode=lambda mp3: bytes(PLAY_BYTES_PER_SECOND * 2), sounds=False, clock=lambda: self.now)
+                               decode=lambda mp3, volume: bytes(PLAY_BYTES_PER_SECOND * 2), sounds=False, clock=lambda: self.now)
         self.ask()
         self.event("message", id="m1")
         self.event("reply.start", id="r1")
@@ -355,7 +358,7 @@ class ApiTests(unittest.TestCase):
 
             def do_POST(self):
                 requests.append((self.path, {k.lower(): v for k, v in self.headers.items()}, self.rfile.read(int(self.headers["Content-Length"]))))
-                status, body = (200, {"token": "fam_x"}) if "login" in self.path else (429, {"error": "Slow down."})
+                status, body = (200, {"token": "fam_x", "name": "Kitchen"}) if self.path.endswith("/speaker") else (429, {"error": "Slow down."})
                 self.send_response(status)
                 self.end_headers()
                 self.wfile.write(json.dumps(body).encode())
@@ -400,6 +403,10 @@ class ApiTests(unittest.TestCase):
         self.assertEqual((429, "Slow down."), (caught.exception.status, str(caught.exception)))
         self.assertEqual("audio/wav", self.requests[0][1]["content-type"])
 
+    def test_a_code_signs_it_in(self):
+        self.assertEqual({"token": "fam_x", "name": "Kitchen"}, self.api.sign_in("ABCD-2345"))
+        self.assertEqual({"code": "ABCD-2345"}, json.loads(self.requests[0][2]))
+
     def test_the_token_goes_nowhere_else(self):
         with self.assertRaises(ValueError):
             self.api.clip("http://elsewhere/clip")
@@ -425,11 +432,188 @@ class ConfigTests(unittest.TestCase):
             self.assertEqual(["okay_computer", "hey_jarvis"], config.load(Path(folder)).wake_words)
         self.assertEqual(["hey_jarvis"], config.Config("https://familiar.test").wake_words)
 
-    def test_a_misspelt_setting_is_said(self):
+    def test_a_setting_it_does_not_know_is_said_and_left_out(self):
         with tempfile.TemporaryDirectory() as folder:
             (Path(folder) / "config.toml").write_text('url = "https://familiar.test"\nmicrofone = "x"\n', encoding="utf-8")
-            with self.assertRaisesRegex(ValueError, "microfone"):
-                config.load(Path(folder))
+            with self.assertLogs("familiar_speaker.config", "WARNING") as logged:
+                self.assertEqual(config.Config("https://familiar.test"), config.load(Path(folder)))
+            self.assertIn("microfone", logged.output[0])
+
+    def test_without_its_state_it_asks_for_everything_again(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder)
+            self.assertEqual(0, config.load_state(path)["revision"])
+            config.save_state(path, {"revision": 4, "problem": "Oh."})
+            self.assertEqual({"revision": 4, "problem": "Oh."}, config.load_state(path))
+            (path / "state.json").write_text("half a fi", encoding="utf-8")
+            self.assertEqual(0, config.load_state(path)["revision"])
+
+
+HEADSET = {"id": "plughw:CARD=Headset,DEV=0", "name": "USB Headset"}
+BROKEN = {"id": "plughw:CARD=Broken,DEV=0", "name": "Broken"}
+WORD = "custom-" + "ab" * 16
+
+
+class RemoteTests(unittest.TestCase):
+    """The website's settings, from being told of them to working to them."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+        self.reports, self.opened, self.loaded, self.played = [], [], [], []
+        self.model = b"a model"
+        self.gone = False
+        self.setup = {"id": "s1", "revision": 1, "name": "Kitchen", "room": "Kitchen", "wakeWords": ["hey_jarvis"], "volume": 100,
+                      "sounds": True, "followUp": True, "microphone": "default", "loudspeaker": "default", "files": []}
+        self.fetched = 0
+        self.loads = True
+        self.failures = []
+        test = self
+
+        class Api(FakeApi):
+            def report(self, status):
+                test.reports.append(status)
+                if test.failures:
+                    raise test.failures.pop(0)
+                return json.loads(json.dumps(test.setup))
+
+            def wake_word(self, word_id, most):
+                test.fetched += 1
+                return test.model
+
+        def microphone(device):
+            self.opened.append(device)
+            while device != BROKEN["id"] and not self.gone:
+                time.sleep(0.001)
+                yield QUIET
+
+        def load(names):
+            self.loaded.append(names)
+            if "okay_nobody" in names:
+                raise ValueError("No wake word called okay_nobody.")
+            return FakeModel()
+
+        self.player = Player(lambda: FakeOutput(self.played))
+        self.session = Session(Api(), FakeModel(), FakeModel(), self.player, decode=lambda mp3, volume: mp3)
+        self.player.on_idle = self.session.on_player_idle
+        self.remote = Remote(self.session._api, self.folder, config.Config("https://familiar.test", name="Old"), load, "0.2.0",
+                             microphone, lambda program: [HEADSET, BROKEN], lambda device: device != BROKEN["id"], lambda manifest: self.loads)
+        thread = threading.Thread(target=self.remote.run, args=(self.session,), daemon=True)
+        thread.start()
+        self.addCleanup(lambda: (self.remote.stop(), thread.join(5)))
+
+    def told(self, **changes):
+        """The website changes something, and tells it."""
+        self.setup.update(changes, revision=self.setup["revision"] + 1)
+        self.remote.on_event(Event("speaker", {"speakerId": "s1", "action": "changed"}))
+
+    def done(self):
+        until(lambda: self.reports and self.reports[-1]["revision"] == self.setup["revision"])
+        return self.reports[-1]
+
+    def connect(self):
+        self.remote.on_event(Event("ready", {}))
+        self.done()
+
+    def test_it_says_how_it_is_and_takes_what_its_given(self):
+        self.connect()
+        self.assertEqual("Old", self.reports[0]["settings"]["name"])
+        self.assertEqual([HEADSET, BROKEN], self.reports[0]["microphones"])
+        self.assertEqual("Kitchen", config.load(self.folder).name)
+
+        self.told(microphone=HEADSET["id"], loudspeaker=HEADSET["id"], volume=40, sounds=False, wakeWords=["okay_computer", "hey_jarvis"])
+        self.assertIsNone(self.done()["problem"])
+        self.assertEqual(["okay_computer", "hey_jarvis"], self.loaded[-1])
+        kept = config.load(self.folder)
+        self.assertEqual((HEADSET["id"], HEADSET["id"], 40, False), (kept.microphone, kept.speaker, kept.volume, kept.sounds))
+        until(lambda: self.opened[-1] == HEADSET["id"])
+
+        # Starting again, it has it all already.
+        self.assertEqual(self.setup["revision"], config.load_state(self.folder)["revision"])
+
+    def test_what_does_not_work_is_put_back_and_said(self):
+        self.connect()
+        for change, said in (({"microphone": BROKEN["id"]}, "microphone"), ({"microphone": "default", "loudspeaker": BROKEN["id"]}, "loudspeaker"),
+                             ({"loudspeaker": "default", "microphone": "-D anything"}, "plugged in"),
+                             ({"microphone": "default", "wakeWords": ["okay_nobody"]}, "wake words"),
+                             ({"wakeWords": ["../../etc/passwd"]}, "wake words"), ({"wakeWords": ["/home/me/own.json"]}, "wake words")):
+            with self.subTest(change), self.assertNoLogs("familiar_speaker.remote", "ERROR"):
+                self.told(**change, volume=50)
+                self.assertIn(said, self.done()["problem"])
+                kept = config.load(self.folder)
+                self.assertEqual(("default", "default", ["hey_jarvis"], 50), (kept.microphone, kept.speaker, kept.wake_words, kept.volume))
+        self.told(wakeWords=["hey_jarvis"])
+        self.assertIsNone(self.done()["problem"])
+        self.assertNotIn("-D anything", self.opened)
+
+    def test_an_uploaded_wake_word_is_fetched_once_checked_and_kept(self):
+        self.connect()
+        about = {"key": WORD, "phrase": "Hey Familiar", "sha256": hashlib.sha256(self.model).hexdigest(), "cutoff": 0.97, "window": 5}
+        self.told(wakeWords=[WORD], files=[about | {"sha256": "0" * 64}])
+        self.assertIn("wake words", self.done()["problem"])
+        self.loads = False
+        self.told(files=[about])
+        self.assertIn("wake words", self.done()["problem"])
+        self.assertEqual([], list((self.folder / "wake-words").iterdir()))
+
+        self.loads = True
+        self.told()
+        self.assertIsNone(self.done()["problem"])
+        manifest = json.loads((self.folder / "wake-words" / f"{WORD}.json").read_text(encoding="utf-8"))
+        self.assertEqual(("Hey Familiar", f"{WORD}.tflite", 0.97), (manifest["wake_word"], manifest["model"], manifest["micro"]["probability_cutoff"]))
+        fetched = self.fetched
+        self.told(wakeWords=["hey_jarvis", WORD])
+        self.assertIsNone(self.done()["problem"])
+        self.assertEqual(fetched, self.fetched)
+
+    def test_it_waits_until_nobody_is_talking_to_it(self):
+        self.connect()
+        self.session.woken("Hey Test")
+        self.told(volume=10)
+        time.sleep(0.2)
+        self.assertEqual(100, self.remote.settings.volume)
+        self.session._sleep()
+        self.done()
+        self.assertEqual(10, self.remote.settings.volume)
+
+    def test_only_what_is_for_it_and_a_chime_is_heard(self):
+        self.connect()
+        before = len(self.reports)
+        self.remote.on_event(Event("speaker", {"speakerId": "another", "action": "changed"}))
+        self.remote.on_event(Event("speaker", {"speakerId": "another", "action": "chime"}))
+        time.sleep(0.05)
+        self.assertEqual((before, []), (len(self.reports), self.played))
+        self.remote.on_event(Event("speaker", {"speakerId": "s1", "action": "chime"}))
+        until(lambda: b"".join(self.played) == audio.CHIME)
+
+    def test_an_older_server_leaves_it_as_it_is(self):
+        self.failures = [ApiError(404, "Not found")]
+        self.remote.on_event(Event("ready", {}))
+        until(lambda: self.reports)
+        time.sleep(0.05)
+        self.assertEqual((1, "Old"), (len(self.reports), self.remote.settings.name))
+
+    def test_a_microphone_that_stops_is_said(self):
+        self.connect()
+        self.gone = True
+        until(lambda: self.reports[-1]["problem"], seconds=10)
+        self.assertIn("plugged in", self.reports[-1]["problem"])
+        self.gone = False
+        until(lambda: self.reports[-1]["problem"] is None, seconds=10)
+
+
+class SoundTests(unittest.TestCase):
+    def test_the_devices_are_read_from_alsas_list(self):
+        listed = ("null\n    Discard all samples\nhw:CARD=Headset,DEV=0\n    USB Headset, USB Audio\n    Direct\n"
+                  "plughw:CARD=Headset,DEV=0\n    USB Headset, USB Audio\n    Converted\nplughw:CARD=Bare,DEV=0\n")
+        self.assertEqual([HEADSET, {"id": "plughw:CARD=Bare,DEV=0", "name": "plughw:CARD=Bare,DEV=0"}], audio.parse_devices(listed))
+
+    def test_half_volume_is_quieter_and_none_is_silence(self):
+        peak = lambda pcm: max(abs(s) for s in array.array("h", pcm))
+        self.assertIs(audio.CHIME, audio.quieter(audio.CHIME, 100))
+        self.assertAlmostEqual(peak(audio.CHIME) / 4, peak(audio.quieter(audio.CHIME, 50)), delta=2)
+        self.assertEqual(0, peak(audio.quieter(audio.CHIME, 0)))
 
 
 if __name__ == "__main__":

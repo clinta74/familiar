@@ -775,6 +775,11 @@ button.link:hover:not(:disabled) {
   font-size: 0.85rem;
 }
 
+.device-list li.speaker {
+  display: grid;
+  gap: 10px;
+}
+
 .row-actions {
   display: flex;
   align-items: center;

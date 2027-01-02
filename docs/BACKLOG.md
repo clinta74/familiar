@@ -104,8 +104,10 @@ join, with messages between them, a family calendar and shared reminders. The pl
 with Home Assistant's own voice control: [DEVICES.md](DEVICES.md). The first version of the speaker
 program is in [speaker/](../speaker/README.md), working on a Pi 2B with a USB headset. Households are in Settings, on
 the website and in the app, and "tell Sam dinner's ready" works between the people in one, who share a family
-calendar and a shopping list and can set each other reminders. Still to come: an account
-for the household itself, for its speakers.
+calendar and a shopping list and can set each other reminders. One account can be the home's, and its speakers
+are looked after on the website, under Settings > Speakers. Next, several of them working as one home: a
+conversation each, "the lights" meaning this room's, and only the nearest answering. That plan is in
+[SPEAKERS.md](SPEAKERS.md).
 
 ## Voice and sound
 

@@ -78,6 +78,28 @@ function Rename({ label, value, max, save }: { label: string; value: string; max
   );
 }
 
+/**
+ * Whose account the speakers in the rooms use. Only ever taken or given up as that account, because it
+ * lets everyone in the household look after them.
+ */
+function HomeAccount({ household, change }: { household: HouseholdDetailView; change: Change }) {
+  const home = household.members.find((m) => m.home);
+  if (home && !home.you) return null;
+  return (
+    <div className="stack">
+      <h3>The home’s account</h3>
+      <p className="muted">
+        {home
+          ? 'That’s this one. The speakers in your rooms belong to it, and everyone in the household can look after them in Settings, under Speakers.'
+          : 'The speakers in your rooms all talk as one account, and everyone in the household can look after them. Anyone in the room talks as it, so use one made for the home, not your own: sign in as that one and choose this.'}
+      </p>
+      <button type="button" className="secondary" onClick={() => void change(() => householdApi.beHome(!home))}>
+        {home ? 'Stop being the home’s account' : 'Make this the home’s account'}
+      </button>
+    </div>
+  );
+}
+
 function Members({ household, change }: { household: HouseholdDetailView; change: Change }) {
   const [username, setUsername] = useState('');
   const others = household.members.filter((m) => !m.you);
@@ -117,6 +139,7 @@ function Members({ household, change }: { household: HouseholdDetailView; change
             <div>
               <strong>{m.name}</strong>
               {m.you && <span className="muted">You</span>}
+              {m.home && <span className="muted">The home’s account: the speakers are its</span>}
             </div>
             <span className="row-actions">
               {m.you && <Rename label="What they call you" value={m.name} max={NAME} save={(name) => change(() => householdApi.renameMe(name))} />}
@@ -134,6 +157,8 @@ function Members({ household, change }: { household: HouseholdDetailView; change
           </li>
         ))}
       </ul>
+
+      <HomeAccount household={household} change={change} />
 
       <form className="stack" onSubmit={(e) => void invite(e)}>
         <h3>Ask someone to join</h3>

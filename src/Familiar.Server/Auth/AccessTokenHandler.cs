@@ -79,7 +79,9 @@ public sealed class AccessTokenHandler(
             }
         }
 
-        var principal = Principals.Build(account, Scheme.Name, token.Id);
+        // A speaker in a room can do less than a phone (SpeakerLimits).
+        var speakerId = await db.Speakers.Where(s => s.DeviceId == token.Id).Select(s => (Guid?)s.Id).FirstOrDefaultAsync(ct);
+        var principal = Principals.Build(account, Scheme.Name, token.Id, speakerId);
         return AuthenticateResult.Success(new AuthenticationTicket(principal, Scheme.Name));
     }
 

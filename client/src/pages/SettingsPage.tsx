@@ -9,6 +9,7 @@ import { HouseholdSettings } from './HouseholdSettings';
 import { MemorySettings } from './MemorySettings';
 import { NotificationSettings } from './NotificationSettings';
 import { Shell } from './Shell';
+import { SpeakerSettings } from './SpeakerSettings';
 
 const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
@@ -116,12 +117,13 @@ function AccountSettings() {
 /** One page of Settings: its address, its name and line in the list, and what it shows - or where it lives instead. */
 type Section = { id: string; title: string; about: string } & ({ render: () => ReactNode } | { to: string });
 
-/** The same pages, in the same order, as the app's Settings (mobile SettingsScreen's Route list), plus this browser's notifications and, so far only here, the household. */
+/** The same pages, in the same order, as the app's Settings (mobile SettingsScreen's Route list), plus this browser's notifications and, so far only here, the household and the speakers. */
 const sections: Section[] = [
   { id: 'familiar', title: 'Your familiar', about: 'Its name, personality, voice, and where you live', render: () => <FamiliarSettings /> },
   { id: 'studio', title: 'Studio', about: 'How it looks', to: '/studio' },
   { id: 'memories', title: 'What it remembers', about: 'Things it has picked up about you', render: () => <MemorySettings /> },
   { id: 'household', title: 'Household', about: 'The people you live with, for messages, a family calendar and one shopping list', render: () => <HouseholdSettings /> },
+  { id: 'speakers', title: 'Speakers', about: 'The ones around your home: their rooms, wake words and volume', render: () => <SpeakerSettings /> },
   { id: 'calendars', title: 'Calendars', about: 'The calendars it can see', render: () => <CalendarSettings /> },
   { id: 'connections', title: 'Connections', about: 'Home Assistant, webhooks and MCP tools', render: () => <ConnectionsSettings /> },
   { id: 'notifications', title: 'Notifications', about: 'Timers and reminders when this tab is closed', render: () => <NotificationSettings /> },

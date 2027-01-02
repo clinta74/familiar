@@ -10,6 +10,9 @@ public sealed record CreateHouseholdRequest(string? Name, string? YourName);
 /// <param name="Name">The new name.</param>
 public sealed record HouseholdNameRequest(string? Name);
 
+/// <param name="Home">Whether the account asking is the home's, which its speakers belong to.</param>
+public sealed record HouseholdHomeRequest(bool Home);
+
 /// <param name="Username">Whose account to ask.</param>
 public sealed record HouseholdInviteRequest(string? Username);
 
@@ -51,6 +54,13 @@ public static class HouseholdEndpoints
         {
             var accountId = http.User.AccountId()!.Value;
             await store.RenameMeAsync(accountId, request.Name, ct);
+            return await store.ViewAsync(accountId, ct);
+        });
+
+        group.MapPut("/home", async (HouseholdHomeRequest request, HttpContext http, HouseholdStore store, CancellationToken ct) =>
+        {
+            var accountId = http.User.AccountId()!.Value;
+            await store.BeHomeAsync(accountId, request.Home, ct);
             return await store.ViewAsync(accountId, ct);
         });
 

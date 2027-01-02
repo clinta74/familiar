@@ -307,6 +307,11 @@ export interface HouseholdDetailView {
   invited: HouseholdInvitedView[];
 }
 
+export interface HouseholdHomeRequest {
+  /** Whether the account asking is the home's, which its speakers belong to. */
+  home: boolean;
+}
+
 /** An invitation to join a household, as the person asked sees it. */
 export interface HouseholdInvitationView {
   /** Answer with this. */
@@ -349,6 +354,8 @@ export interface HouseholdMemberView {
    * longest).
    */
   canRemove: boolean;
+  /** Theirs is the home's account, which its speakers belong to. */
+  home?: boolean | null;
 }
 
 export interface HouseholdNameRequest {
@@ -757,6 +764,14 @@ export interface ShoppingTickRequest {
   got: boolean;
 }
 
+/** A microphone or loudspeaker a speaker has. */
+export interface SoundDevice {
+  /** Its ALSA name, e.g. plughw:CARD=Headset,DEV=0. */
+  id: string;
+  /** What to call it. */
+  name: string;
+}
+
 /**
  * A sound effect, not a voice: made by the clients themselves (synthesised, so nothing to fetch),
  * the same whichever voice the familiar has. Vocal sounds (a giggle, a gasp) come later, in its
@@ -767,6 +782,91 @@ export type SoundEffect = 'pop' | 'boing' | 'sparkle' | 'tada' | 'whoosh' | 'wom
 /** A sound effect to play now, made by the client (no audio to fetch). */
 export interface SoundEvent {
   sound: SoundEffect;
+}
+
+export interface SpeakerCodeRequest {
+  /** A new speaker's name. */
+  name?: string | null;
+  /** The room it's in. */
+  room?: string | null;
+  /** In place of those: one that's here already, to sign in again. */
+  speakerId?: string | null;
+}
+
+export interface SpeakerCodeView {
+  /** To type on the speaker. */
+  code: string;
+  /** It's no good after this, or once it's been used. */
+  expiresAt: string;
+}
+
+/** Something for one speaker, on its account's stream. Everything else there ignores it. */
+export interface SpeakerEvent {
+  /** Which. */
+  speakerId: string;
+  /** Its sign-in. */
+  deviceId: string | null;
+  /** changed: ask how you should be set. chime: play the tone. */
+  action: string;
+}
+
+/** How a speaker should be. Left out, a setting stays as it is; the name and room are always given. */
+export interface SpeakerRequest {
+  name: string | null;
+  room: string | null;
+  wakeWords?: string[] | null;
+  volume?: number | null;
+  sounds?: boolean | null;
+  followUp?: boolean | null;
+  microphone?: string | null;
+  loudspeaker?: string | null;
+}
+
+/** A speaker, for Settings. */
+export interface SpeakerView {
+  /** Which. */
+  id: string;
+  /** What it's called. */
+  name: string;
+  /** The room it's in, once someone's said. */
+  room: string | null;
+  /** It's connected now. */
+  online: boolean;
+  /** It's working to the latest settings; if not, it will when it next can. */
+  upToDate: boolean;
+  /** The keys of what it's set to listen for (see WakeWordView). */
+  wakeWords: string[];
+  /** 0-100. */
+  volume: number;
+  /** The little tones when it starts listening or didn't catch something. */
+  sounds: boolean;
+  /** It listens for the answer when it asks something. */
+  followUp: boolean;
+  /** The one it's set to use, or "default". */
+  microphone: string;
+  /** The one it's set to use, or "default". */
+  loudspeaker: string;
+  /** The ones it has. */
+  microphones: SoundDevice[];
+  /** The ones it has. */
+  loudspeakers: SoundDevice[];
+  /** Its program's. */
+  version: string | null;
+  /** What it couldn't do, if anything. */
+  problem: string | null;
+  /** When it last said how it was. */
+  reportedAt: string | null;
+}
+
+export interface SpeakersView {
+  /** By room. */
+  speakers: SpeakerView[];
+  /** The ones to choose from. */
+  wakeWords: WakeWordView[];
+  /** The rooms to choose from: Home Assistant's, and any a speaker's in. */
+  rooms: string[];
+  /** Who in the household the speakers belong to, if it isn't the person asking. */
+  homeAccount: string | null;
 }
 
 export interface SpokenWord {
@@ -893,6 +993,22 @@ export interface VrmInfo {
   commercialUse: string | null;
 }
 
+export interface WakeWordRequest {
+  /** The model's .json, as text. */
+  manifest: string | null;
+  /** The .tflite, in base64. */
+  model: string | null;
+}
+
+export interface WakeWordView {
+  /** What a speaker's settings call it. */
+  key: string;
+  /** What to say. */
+  phrase: string;
+  /** To remove it by, if it was uploaded; null for one that comes with the speaker. */
+  uploadedId: string | null;
+}
+
 export interface WebhookRequest {
   name: string | null;
   url: string | null;
@@ -941,6 +1057,7 @@ export interface EventPayloads {
   'jobs': JobsEvent;
   'shopping': ShoppingEvent;
   'notify': NotifyEvent;
+  'speaker': SpeakerEvent;
   'cleared': null;
   'resync': null;
 }
@@ -970,6 +1087,7 @@ export const EventTypes = {
   Jobs: 'jobs',
   Shopping: 'shopping',
   Notify: 'notify',
+  Speaker: 'speaker',
   Cleared: 'cleared',
   Resync: 'resync',
 } as const satisfies Record<string, EventName>;

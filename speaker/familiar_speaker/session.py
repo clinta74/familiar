@@ -46,8 +46,8 @@ class Session:
     """
 
     def __init__(self, api: FamiliarApi, wake: WakeModel, speech: SpeechModel, player: Player,
-                 decode: Callable[[bytes], bytes] = audio.decode, sounds: bool = True, follow_up: bool = True,
-                 clock: Callable[[], float] = time.monotonic):
+                 decode: Callable[[bytes, int], bytes] = audio.decode, sounds: bool = True, follow_up: bool = True,
+                 volume: int = 100, clock: Callable[[], float] = time.monotonic):
         self._api = api
         self._wake = wake
         self._speech = speech
@@ -55,6 +55,7 @@ class Session:
         self._decode = decode
         self._sounds = sounds
         self._follow_up = follow_up
+        self._volume = volume
         self._clock = clock
         self._detector = SpeechDetector()
         self._lock = threading.RLock()
@@ -82,6 +83,22 @@ class Session:
         self._questions: deque[str] = deque(maxlen=REMEMBER)
         # Talked over: anything more of these isn't played.
         self._cut: deque[str] = deque(maxlen=REMEMBER)
+
+    # Its settings (remote.py), from the microphone's thread
+
+    @property
+    def idle(self) -> bool:
+        """Nobody's talking to it, and it isn't saying anything."""
+        return self.state is State.ASLEEP and not self._player.busy
+
+    def change(self, wake: WakeModel | None, sounds: bool, follow_up: bool, volume: int) -> None:
+        with self._lock:
+            self._wake = wake or self._wake
+            self._sounds, self._follow_up, self._volume = sounds, follow_up, volume
+
+    def chime(self) -> None:
+        """Which one it is: someone pressed the button for it. However it's set, that's to be heard."""
+        self._player.play(Clip(lambda: audio.CHIME))
 
     # The microphone's thread
 
@@ -213,7 +230,7 @@ class Session:
             self._deadline = self._clock() + ANSWER_SECONDS
 
         # Fetched as soon as it's announced, so the next sentence is ready before this one ends.
-        pcm = self._workers.submit(lambda: self._decode(self._api.clip(data["url"])))
+        pcm = self._workers.submit(lambda: self._decode(self._api.clip(data["url"]), self._volume))
         self._player.play(Clip(pcm.result, reply, data["text"]))
 
     def _on_confirm(self, data: dict) -> None:
@@ -255,8 +272,10 @@ class Session:
             self._sleep()
 
     def _tone(self, pcm: bytes) -> None:
-        if self._sounds:
-            self._player.play(Clip(lambda: pcm))
+        # A timer's chime isn't one of the little tones: that's the timer.
+        if self._sounds or pcm is audio.CHIME:
+            volume = self._volume
+            self._player.play(Clip(lambda: audio.quieter(pcm, volume)))
 
     @staticmethod
     def _quietly(call: Callable, *arguments) -> None:

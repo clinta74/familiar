@@ -145,11 +145,11 @@ class MicroWakeWord:
     # It takes 10 ms of audio at a time.
     _CHUNK = SAMPLE_RATE // 100 * 2
 
-    def __init__(self, names: Sequence[str]):
+    def __init__(self, names: Sequence[str], folder: Path | None = None):
         from pymicro_wakeword import MicroWakeWord as Detector
         from pymicro_wakeword import MicroWakeWordFeatures
 
-        self._detectors = [Detector.from_config(wake_word_file(name)) for name in names]
+        self._detectors = [Detector.from_config(wake_word_file(name, folder)) for name in names]
         self._features = MicroWakeWordFeatures()
         self._left = b""
         self._once = Once()
@@ -166,15 +166,15 @@ class MicroWakeWord:
         return self._once.new(found)
 
 
-def wake_word_file(name: str) -> Path:
-    """A wake word's .json: one of ours, one of pymicro-wakeword's, or a path to any other."""
+def wake_word_file(name: str, folder: Path | None = None) -> Path:
+    """A wake word's .json: one of ours, one of pymicro-wakeword's, one in `folder`, or a path to any other."""
     if name.endswith(".json"):
         return Path(name).expanduser()
     import pymicro_wakeword
 
-    folders = (Path(__file__).parent / "wake_words", Path(pymicro_wakeword.__file__).parent / "models")
+    folders = (Path(__file__).parent / "wake_words", Path(pymicro_wakeword.__file__).parent / "models", *([folder] if folder else []))
     for folder in folders:
         if (file := folder / f"{name}.json").exists():
             return file
     known = sorted({file.stem for folder in folders for file in folder.glob("*.json")})
-    raise SystemExit(f"No wake word called {name}. There's: {', '.join(known)}.")
+    raise ValueError(f"No wake word called {name}. There's: {', '.join(known)}.")

@@ -15,6 +15,8 @@ a microphone across a room, and being heard over its own voice.
 - The wake word during a reply stops it and listens.
 - Chimes and speaks timers, reminders and announcements.
 - Plays only replies to what was said to it, not ones to your phone.
+- Takes its settings from the website: room, wake words, volume, microphone and loudspeaker. If one
+  doesn't work, it goes back to what it had, and the website says so.
 - Says no to anything that asks first, such as unlocking a door: anyone in the room could say yes.
   For now that includes remembering something straight after a look-up.
 
@@ -23,10 +25,12 @@ a microphone across a room, and being heard over its own voice.
 - **A Pi Zero 2 W, Pi 2B or newer.** Not the first Pi Zero or a Pi Pico.
 - **A microphone and speaker ALSA can use.** It should have echo cancellation, or it will hear
   itself: a USB speakerphone, or the reSpeaker XVF3800 with its USB firmware.
-- **Familiar's server from this version or later.** An older one works, but may say hello out of
-  nowhere when the speaker connects.
-- **An account for the speaker,** made on the website like anyone's. Anyone in the room talks as that
-  account, so don't use your own.
+- **Familiar's server from this version or later,** to add a speaker. One that's signed in already
+  carries on with an older server, set by its own file.
+- **An account for the home,** made on the website like anyone's. Anyone in the room talks as that
+  account, so don't use your own. Put it in your household, and as that account choose Settings >
+  Household > "Make this the home's account". Then everyone in the household can add speakers and
+  change them.
 
 ## Setting it up
 
@@ -50,7 +54,8 @@ change those two. If the name isn't found, try `pi-familiar.local`, or its addre
    ```
    Without `--prefer-binary`, a 32-bit Pi can spend hours building the newest numpy, when the one before
    it is there ready-made.
-4. Sign it in, then check the sound:
+4. On the website, in Settings > Speakers, choose "Add a speaker" and get a code. Then sign the Pi in
+   with it, and check the sound:
    ```
    ~/familiar-speaker/bin/familiar-speaker setup
    ~/familiar-speaker/bin/familiar-speaker test
@@ -92,6 +97,8 @@ speaker = "plughw:CARD=Headset,DEV=0"
 Then run `test` again. A headset says nothing about hearing across a room, or over its own voice: those
 need the real microphone.
 
+Once it works, the rest can be chosen on the website.
+
 ## If it says "Lost the server: The read operation timed out"
 
 It reached the server, but a proxy in front is holding the stream back. Update the site's image, which now
@@ -108,23 +115,27 @@ then on the Pi:
 systemctl --user restart familiar-speaker
 ```
 
-It stays signed in, and keeps its settings.
+It stays signed in, and keeps its settings. One signed in with a password, before version 0.2, turns up in
+Settings > Speakers by itself the first time it connects. Give it a room there.
 
 ## Signing it out
 
-To sign a speaker out, remove it from its account's devices in Settings on the website.
+Remove it in Settings > Speakers. If it's ever signed out by itself (changing the home account's password
+does that), choose "Sign in again" there for a code, and run `setup`: it keeps its name and settings.
 
 ## Settings
 
-In `~/.config/familiar-speaker/config.toml`; restart the service after a change.
+Change them on the website, in Settings > Speakers. The speaker keeps a copy in
+`~/.config/familiar-speaker/config.toml`, so it starts the same without the server. A change made in the file
+lasts only until the next one on the website, except for these two, which are only there:
 
 | Setting | |
 |---|---|
-| `microphone`, `speaker` | ALSA device names |
-| `wake_word` | `okay_computer`, `hey_jarvis`, `okay_nabu`, `hey_mycroft` or `alexa`, or the path of a microWakeWord model's `.json`. For several at once, a list: `["okay_computer", "hey_jarvis"]` |
-| `sounds` | The little tones when it starts listening or didn't catch something. Timers chime regardless |
-| `follow_up` | Listen for the answer when it asks something |
+| `url` | Familiar's address |
 | `ca_file` | The server's certificate authority, if the Pi doesn't already trust it |
+
+`wake_word` in the file can also be the path of a microWakeWord model's `.json`, to try one out. To use one
+properly, upload its `.json` and `.tflite` in Settings > Speakers.
 
 ## Changing it
 
