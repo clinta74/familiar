@@ -65,6 +65,8 @@ fun FamiliarApp(
     background: BackgroundConnection? = null,
     /** Extra items for the chat's menu that only the platform can do ("Make Familiar your assistant"). */
     actions: List<PlatformAction> = emptyList(),
+    /** The app's own version, for Settings to show beside the server's. */
+    version: String? = null,
 ) {
     val auth = remember { Session(store) }
     var signedIn by remember { mutableStateOf(auth.current()) }
@@ -106,12 +108,12 @@ fun FamiliarApp(
             when (Route.valueOf(here.substringBefore(':'))) {
                 Route.Chat -> ChatScreen(session, actions, open, pictures)
                 Route.Shopping -> ShoppingScreen(session, back)
-                Route.Settings -> SettingsScreen(session, open, back)
+                Route.Settings -> SettingsScreen(session, version, open, back)
                 Route.Familiar -> FamiliarSettingsScreen(session, back)
                 Route.Studio -> StudioScreen(session, files, back)
                 Route.Memories -> MemoriesScreen(session, back)
                 Route.Calendars -> CalendarsScreen(session, back)
-                Route.Household -> HouseholdScreen(session, back)
+                Route.Household -> HouseholdScreen(session, open, back)
                 Route.Speakers -> SpeakersScreen(session, back)
                 Route.Connections -> ConnectionsScreen(session, { id -> openOne(Route.McpServer, id) }, back)
                 Route.McpServer -> McpServerScreen(session, here.substringAfter(':'), back)

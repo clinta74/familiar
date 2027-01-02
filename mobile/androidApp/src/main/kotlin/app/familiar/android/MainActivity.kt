@@ -176,6 +176,7 @@ class MainActivity : ComponentActivity() {
                 onSignedOut = { PushConnection.stop(this) },
                 background = PushConnection.setting(applicationContext),
                 actions = assistantActions(),
+                version = packageManager.getPackageInfo(packageName, 0).versionName,
             )
         }
     }

@@ -78,6 +78,7 @@ import io.ktor.http.isSuccess
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
+import kotlinx.serialization.Serializable
 
 /** The server said no, with a reason fit to show the user. */
 class ApiException(val status: Int, message: String) : Exception(message) {
@@ -86,6 +87,9 @@ class ApiException(val status: Int, message: String) : Exception(message) {
 
 /** The server couldn't be reached at all. */
 class UnreachableException(message: String, cause: Throwable? = null) : Exception(message, cause)
+
+@Serializable
+private data class ServerVersion(val version: String)
 
 /** One event as it arrived: its id (for Last-Event-ID on reconnect) and what it says. */
 data class StreamEvent(val id: String?, val event: ServerEvent)
@@ -394,6 +398,9 @@ class FamiliarApi(
 
     /** The pending timers and reminders. */
     suspend fun jobs(): List<JobView> = call { http.get("api/jobs") }
+
+    /** The version the server's running ("0.3.43"). */
+    suspend fun serverVersion(): String = call<ServerVersion> { http.get("api/version") }.version
 
     /** What went off in the last few minutes (for a push, which says only that something did). */
     suspend fun recentNotifications(): List<NotificationView> = call { http.get("api/notifications/recent") }

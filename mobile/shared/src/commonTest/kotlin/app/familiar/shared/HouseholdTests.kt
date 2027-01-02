@@ -10,6 +10,7 @@ import app.familiar.shared.ui.settings.Route
 import app.familiar.shared.ui.settings.householdAbout
 import app.familiar.shared.ui.settings.memberAbout
 import app.familiar.shared.ui.settings.removalQuestion
+import app.familiar.shared.ui.settings.versions
 import app.familiar.shared.ui.settings.whyNot
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
@@ -56,6 +57,15 @@ class HouseholdTests {
         assertEquals("You", memberAbout(alex))
         assertEquals(null, memberAbout(sam))
         assertTrue("speakers keep working" in removalQuestion(household(alex, home), home))
+    }
+
+    @Test
+    fun settings_shows_both_versions_or_the_one_it_knows() = runTest {
+        val engine = MockEngine { respond("""{"version":"0.3.43","revision":"18da643"}""", HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json")) }
+        assertEquals("0.3.43", FamiliarApi("https://nas:7280", client = HttpClient(engine)).serverVersion())
+        assertEquals("App version 0.3.44 · Server version 0.3.43", versions("0.3.44", "0.3.43"))
+        assertEquals("App version 0.3.44", versions("0.3.44", null))
+        assertEquals(null, versions(null, null))
     }
 
     @Test

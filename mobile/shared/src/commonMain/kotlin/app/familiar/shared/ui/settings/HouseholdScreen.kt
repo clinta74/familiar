@@ -79,7 +79,7 @@ fun memberAbout(member: HouseholdMemberView): String? = listOfNotNull(
  * The same as the website's page; each change answers with how it is now.
  */
 @Composable
-fun HouseholdScreen(session: FamiliarSession, onBack: () -> Unit) {
+fun HouseholdScreen(session: FamiliarSession, open: (Route) -> Unit, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     var view by remember { mutableStateOf<HouseholdView?>(null) }
     var busy by remember { mutableStateOf(false) }
@@ -118,7 +118,7 @@ fun HouseholdScreen(session: FamiliarSession, onBack: () -> Unit) {
 
             val household = now.household
             if (household != null) {
-                Members(session, household, changes)
+                Members(session, household, changes, open)
             } else {
                 Muted(
                     "A household is the people you live with, each with an account of their own. Your familiars can pass " +
@@ -180,7 +180,7 @@ private fun Create(session: FamiliarSession, suggested: String, changes: Changes
 }
 
 @Composable
-private fun Members(session: FamiliarSession, household: HouseholdDetailView, changes: Changes) {
+private fun Members(session: FamiliarSession, household: HouseholdDetailView, changes: Changes, open: (Route) -> Unit) {
     var username by remember { mutableStateOf("") }
     var renaming by remember { mutableStateOf(false) }
     var renamingMe by remember { mutableStateOf(false) }
@@ -216,8 +216,13 @@ private fun Members(session: FamiliarSession, household: HouseholdDetailView, ch
     }
 
     // Making an account is for an administrator in a browser, as Users is; a phone's sign-in can't.
-    if (household.members.none { it.home == true }) {
-        Card("The home's account") {
+    val home = household.members.firstOrNull { it.home == true }
+    Card("The home's account") {
+        if (home != null) {
+            Muted("That's ${home.name}. The speakers in your rooms belong to it, and everyone in the household can add and look after them.")
+            Divider()
+            ItemRow(Route.Speakers.title, Route.Speakers.about, onClick = { open(Route.Speakers) })
+        } else {
             Muted(
                 "The speakers in your rooms all talk as one account, and everyone in the household can look after them. " +
                     "An administrator who's in the household can set it up on the website, in Settings, under Household.",
