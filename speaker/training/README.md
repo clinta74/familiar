@@ -71,6 +71,21 @@ and the cutoff chosen from the table. Then upload both in Settings > Speakers, a
 
 All at a cutoff of 0.99, and with made-up voices.
 
+## Real voices
+
+`record.py` asks someone to say the phrases, things like them, and a minute of anything: about three minutes each. It
+only needs Python. On a PC it opens a page, and the clips go in a `familiar-voices` folder beside the project, so they
+aren't put on GitHub with it:
+
+```
+python record.py
+```
+
+On a speaker, `python3 record.py --pi` uses its own microphone, which is the one that matters most. The speaker stops
+listening meanwhile. Each time, say how far away they were and what was on, so the results can be told apart.
+
+Keep some people's clips, or some days', out of the training, or there's nothing fair left to test with.
+
 ## How far to trust it
 
 The voices it learned from are the generator's, so the table flatters it. Try it with real people before
