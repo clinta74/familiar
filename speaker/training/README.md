@@ -1,0 +1,52 @@
+# Training a wake word
+
+Makes a microWakeWord model for a phrase of our own, on a PC with Docker: no graphics card, and no recordings
+of anyone. A voice generator says the phrase thousands of ways, they're put in rooms with noise and music, and
+a small model learns to tell them from ordinary talk.
+
+**For use at home.** Some of the sounds it learns from are for non-commercial use only (the Free Music Archive
+clips, and parts of the speech). So are the models that come out: don't sell or publish them.
+
+It needs about 60 GB of disk, 12 GB of memory for Docker, and an hour or two a phrase on a PC with 16 threads.
+
+## What to download
+
+Into a Docker volume, mounted at `/w`. About 6 GB altogether.
+
+| To | From |
+|---|---|
+| `/w/dl/en_US-libritts_r-medium.pt` | [Piper's sample generator](https://github.com/rhasspy/piper-sample-generator/releases/tag/v2.0.0), 204 MB: the voices |
+| `/w/neg/`, unzipped | `speech.zip`, `no_speech.zip`, `dinner_party.zip` and `dinner_party_eval.zip` from [kahrendt/microwakeword](https://huggingface.co/datasets/kahrendt/microwakeword), 5.7 GB: everything that isn't the phrase |
+| `/w/fma/`, unzipped | `fma_xs.zip` from [mchl914/fma_xsmall](https://huggingface.co/datasets/mchl914/fma_xsmall): music |
+| `/w/rirs/` | The `.wav` files of [MIT's room echoes](https://huggingface.co/datasets/davidscripka/MIT_environmental_impulse_responses) |
+
+## The steps
+
+In this folder:
+
+```
+docker build -t wake-training .
+docker run -it --rm -v wake-training:/w -v .:/opt/training wake-training bash
+```
+
+Then in there, one after another (two at once runs out of memory):
+
+```
+bash /opt/training/clips.sh hey_familiar
+python /opt/training/features.py hey_familiar near_hey_familiar
+bash /opt/training/train.sh hey_familiar near_hey_familiar
+```
+
+For another phrase, add it to `clips.sh`: the ways it's said, and things that sound like it. Those matter as
+much. Without "okay, go ahead" among them, "Okay Computer" learns to wake on any "okay".
+
+The last step ends in a table of how often it misses the phrase, and how often it wakes by mistake in an hour,
+at each cutoff. The model is `/w/trained/<name>/tflite_stream_state_internal_quant/stream_state_internal_quant.tflite`.
+
+## Using it
+
+Write it a `.json`, like those in [familiar_speaker/wake_words](../familiar_speaker/wake_words), with the phrase
+and the cutoff chosen from the table. Then upload both in Settings > Speakers, and choose it for a speaker.
+
+The voices it learned from are the generator's, so the table flatters it. Try it with real people before
+trusting it.
