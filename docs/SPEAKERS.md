@@ -1,0 +1,187 @@
+# Familiar — Speakers in the home
+
+**Status: started (2027-01-01).** How several speakers work as one home: one account they all belong to,
+each in its room, looked after together from Settings. The hardware, households and why there's a
+speaker at all are in [DEVICES.md](DEVICES.md); the program that runs on the Pi is in
+[speaker/](../speaker/README.md).
+
+---
+
+## 1. What it should do
+
+1. **One account for the home.** Every speaker belongs to it: same familiar, same voice, same timers,
+   same Home Assistant. Anyone in the household looks after its speakers from their own Settings.
+2. **A speaker knows its room.** "Turn on the lights" in the living room does the living room's.
+3. **Rooms don't interrupt each other.** The kitchen asks about the oven while the living room is being
+   told a story.
+4. **One answer.** When two speakers hear the same request, the nearer one takes it and the other says
+   nothing.
+5. **No trips to the Pi.** Name, room, wake words, volume, microphone and updates are all from Settings.
+
+## 2. The parts
+
+```
+ Household
+ ├─ people ............ an account each, as now
+ └─ the home's account  one of its members, chosen in Settings > Household
+     ├─ familiar, voice, Home Assistant, timers, lists
+     ├─ wake words .... the built-in ones, and any uploaded
+     └─ speakers
+         ├─ Living Room   room, settings, its own conversation
+         └─ Kitchen       room, settings, its own conversation
+```
+
+**The home's account** is an ordinary login that has been given the job. It gives itself: signed in as it,
+Settings > Household > "This is the home's account". Nobody else can do it for them, because it lets
+everyone in the household change that account's speakers. That's all it lets them do: not read its
+conversations, or change its familiar or Home Assistant. An account with no household can have speakers
+too; then only it looks after them.
+
+**A speaker** is a signed-in device (`AccessToken`) with a row of its own:
+
+| | |
+|---|---|
+| Name and room | The room is one of Home Assistant's areas, or typed in if there's no Home Assistant |
+| What it's set to | Wake words, volume, tones, follow-up questions, which microphone and loudspeaker; later, quiet hours |
+| What it says of itself | Version, the microphones and loudspeakers it has, the wake words it's listening for, when it last woke, what's wrong if anything is |
+
+What's set is the server's, and the Pi's settings file is a copy, so a speaker works while it can't reach
+the server, and picks up changes when it can. Each change has a number, and the speaker says which one it
+has got to: Settings can show "waiting for the speaker" rather than pretend.
+
+**Its token can do less than a phone's.** It sits in a room, on a card anyone can take out. It can hold a
+conversation and look after its own row. Anything else - the account, the household, memories, connections -
+answers 403.
+
+## 3. Adding one
+
+1. Settings > Speakers > **Add a speaker**: a name and a room. It shows a code, good for ten minutes and
+   for one use.
+2. On the Pi, `familiar-speaker setup` asks for Familiar's address and the code. No password is typed on,
+   or known to, the Pi.
+
+Eight characters with no look-alikes (40 bits), stored as a hash, and tried no faster than signing in is.
+
+**The one already in use** signed in with a password before any of this. The first time its new version
+connects, it's given a row from what it knows of itself (its name; no room yet), and turns up in Settings.
+
+## 4. Settings reaching the speaker
+
+- A change is saved, then `speaker.changed` goes out on the stream with the speaker's id, and nothing else.
+  The speaker asks for its settings (`GET /api/speaker`), does them, and reports back (`PUT /api/speaker/status`).
+  It asks each time it connects as well, so one that was off catches up.
+- **Something that doesn't work is undone.** A microphone that won't open, or a wake word that won't load:
+  it goes back to what worked, and says so, and Settings shows it. A wrong choice must not need a trip to
+  the Pi to put right.
+- Only those settings, as values it checks. There's no way to send a speaker a command, a path or a file name.
+
+**Wake words.** Settings lists the built-in ones and any uploaded: a microWakeWord model's `.json` and
+`.tflite`. The server checks that they're what they say (a TensorFlow Lite file under 300 KB; the numbers in
+the `.json` within reason) and keeps them under a name of its own. A speaker downloads the ones it's set to, and checks each
+against its SHA-256. A model is read by TensorFlow's own code on the Pi, so only upload ones from somewhere trusted.
+
+## 5. A conversation for each speaker
+
+Today `ConversationHub` has a channel for each account: one stream of events, one turn at a time, and a new
+message stops the reply in progress. That becomes a channel for each **place**: an account's phones and
+browsers share one, as now, and each speaker has its own.
+
+- `Conversation` gains the speaker it's with (null for phones and browsers). "The current conversation" is
+  the place's.
+- A turn, its reply, its clips and its interruption stay in their place. Timers, the shopping list and
+  other things of the account's go to every place.
+- The model answers one at a time, so two rooms at once means the second waits a little. It isn't cut off.
+- Speakers' conversations are deleted after 7 days, and the pass that picks out facts to remember skips them: guests
+  haven't agreed to it. "Remember that the bins go out on Tuesday" still works.
+- The prompt is told it's a speaker with no screen, and which room: short answers, no links.
+
+## 6. "The lights" means this room's
+
+The home tool hands plain commands to Home Assistant's Assist. Home Assistant knows a room only for its own
+voice devices, so Familiar puts the room in the words:
+
+| Said in the living room | Sent |
+|---|---|
+| "Turn on the lights" | turn on the lights **in the Living Room** |
+| "Set the fan to speed 3" | the living room's fan, if it has one |
+| "Turn off the kitchen light" | as said: a room is named |
+| "Turn on the bedside lamp" | as said: that's a device's name, wherever it is |
+| "Turn off all the lights", "…everywhere" | as said: the whole house |
+| "Turn on the fan", and there isn't one here | nothing yet: it says so, and asks which |
+
+It's done in code, from the words and the device list, not left to the model. The model is told the room as well,
+for "is it warm in here?". Set from a phone or browser, nothing changes: those aren't in a room.
+
+## 7. Which speaker answers
+
+Two speakers in earshot both hear "Hey Familiar".
+
+**What can be told from what.** Sound takes 3 ms a metre, so the far speaker hears it some 30 ms later at
+most. Noticing the wake word takes steps of 30 ms and the network varies by more, so *when* can't say which is
+nearer. It says whether they heard the **same** request. *How loud* says which is nearer, but not as the
+microphone gives it: a sensitive one across the room can be louder than a dull one close by. So each
+speaker measures the wake word against its own room's quiet:
+
+> **clearness** = level while the wake word was said − the room's level over the last ten seconds, in dB
+
+**How it goes:**
+
+1. Each speaker that wakes tells the server at once: how clear, how sure, and how long ago (so their clocks
+   needn't agree). It's recording already, so nothing that's said is lost while it waits.
+2. The server holds the first for 250 ms. Others from the same home, heard within 700 ms of it, are the same request.
+3. The clearest wins. Within 2 dB, the surer wake word; still level, whichever was last spoken to.
+4. The winner gives its tone and carries on. The others go back to sleep without a sound, and a reply or story they
+   were in the middle of isn't stopped.
+
+**Not waiting for nothing.** With no other speaker of the home connected, there's no wait. If the server
+doesn't answer in 600 ms, the speaker carries on by itself: two answers are better than none.
+
+**A second catch, for one that slips through.** If two speakers of a home send recordings that began within two seconds
+of each other, and the words come out nearly the same, the less clear one is dropped.
+
+**What it can't tell:** two people in different rooms saying the wake word within the same second. One would
+be ignored, and have to say it again. If that turns out to matter, speakers that can't hear each other can
+be put in separate groups.
+
+**Needs measuring.** The 250 ms, 700 ms and 2 dB are estimates until two real speakers are in real rooms. Every decision
+is logged with its numbers, so they can be set from what happens.
+
+## 8. Timers and announcements
+
+- **A timer rings where it was set.** "Cancel the timer" means this room's if there is one; "what timers are there?" says
+  every room's.
+- **Reminders, messages and hooks** are said on every speaker of the home, since nobody knows where they
+  are. Later: "tell the kitchen dinner's ready".
+- **Quiet hours** for each speaker: timers set there still ring, nothing else is said.
+
+## 9. Updates and finding out what's wrong
+
+- **Update** in Settings. The server carries the speaker's program that goes with it. The speaker downloads it from
+  there over HTTPS, checks its SHA-256, and installs it beside the old one. If the new one hasn't connected
+  within two minutes it goes back, and says so.
+- It means whoever controls the server can change what runs on the Pis. They could already hear the
+  recordings, so it's no new trust, but it's why a speaker takes updates only from the address it was set
+  up with, and only over HTTPS.
+- **What happened lately:** the last 200 lines of its log, on request, and how often each wake word has
+  woken it with nothing said after: a count of false wake-ups.
+
+## 10. The order
+
+Each is used on the Pi before the next.
+
+| | What | Done when |
+|---|---|---|
+| **A** | The home's account; the Speakers page; rooms; settings that reach the Pi; uploading wake words; adding by code | The Pi in use is renamed, given a room and a wake word from a browser, and a wrong microphone puts itself right |
+| **B** | A conversation for each speaker; "the lights" means this room's | Two speakers talk at once without cutting each other off |
+| **C** | Which speaker answers | Two in earshot give one answer, from the nearer, 19 times in 20 |
+| **D** | Timers where they were set, quiet hours, announcements by room | A timer set in the kitchen rings in the kitchen |
+| **E** | Updates and troubleshooting from Settings | A new version goes on without SSH, and a broken one takes itself off |
+
+C can be built and tested with one Pi and pretend speakers, but its numbers need two real ones.
+
+## 11. Decided, unless changed
+
+- One home account per household. A second, for a child's room with a different character, can come later.
+- Everyone in the household can look after the speakers; only the home's account can give or take back that job.
+- The nearest speaker answers, not all of them, and not the one in the room that was named.
+- Unlocking and the like stay refused from a speaker.

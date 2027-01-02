@@ -2,7 +2,9 @@
 
 **Status: started (2026-12-28).** Talking to the familiar from a speaker in a room, hands-free, with
 no phone. Backlog item 46. The first version of the speaker program is in [speaker/](../speaker/README.md),
-and answers from a Pi 2B with a USB headset. The server is in [PLAN.md](PLAN.md), the phone apps in [MOBILE.md](MOBILE.md).
+and answers from a Pi 2B with a USB headset. Several speakers working as
+one home are planned in [SPEAKERS.md](SPEAKERS.md), which takes over from phases 2 and 4 here. The server is in
+[PLAN.md](PLAN.md), the phone apps in [MOBILE.md](MOBILE.md).
 
 ---
 
@@ -94,11 +96,8 @@ On the website or in the app, under Settings > Household: anyone starts one, and
 username. They say yes in their own Settings, where the app's Household line says who's asking; nobody is put in one. An account is in one at a time.
 Whoever has been in it longest can take someone out.
 
-**An account for the household itself - later, with speakers.** One of a second kind, with no password:
-it can't sign in. It has what any account has: a familiar, voice, home place, Home Assistant link,
-shopping list, timers and memories. There can be more than one, so a child's room can have look-ups off
-and a different character. Until then, a speaker's own account can join the household like a person's,
-under the room's name.
+**An account for the household itself.** An ordinary login, in the household like a person's, that's given the job:
+every speaker belongs to it ([SPEAKERS.md](SPEAKERS.md) §2).
 
 **Room devices.** A new table beside `AccessToken`: account, name, room (matched to Home Assistant's
 areas), volume, quiet hours, what it may do, last seen. A page in Settings
@@ -200,8 +199,9 @@ takes the name as sounds:
 - *On the Pi 2B, too slow:* one core takes 105% of real time, two threads 84% with over three cores busy,
   more are worse. "Hey Jarvis" (microWakeWord) takes 7% of one core there, and Silero 26%.
 
-So the Pi 2B stays on "Hey Jarvis". Next, either the same test on a Zero 2 W, or a microWakeWord model
-trained for the name, which the Pi 2B could run but which has to be made again for each name.
+So the Pi 2B keeps to microWakeWord, which has to be trained for each phrase. "Hey Familiar" suits whatever
+the familiar is called, so it's being trained ([speaker/training](../speaker/training)). The name itself can wait for
+the same test on a Zero 2 W.
 
 **On recognising voices:** good models are small enough for the CPU, but a command is only a second
 or two long and published accuracy is for longer speech. So it picks whose calendar to read, and
