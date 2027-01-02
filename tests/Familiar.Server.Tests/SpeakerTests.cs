@@ -273,6 +273,37 @@ public sealed class SpeakerTests(PostgresFixture postgres)
     }
 
     [Fact]
+    public async Task Speakers_can_be_signed_in_first_and_given_a_name_and_room_after()
+    {
+        await using var app = new FamiliarAppFactory(await postgres.CreateDatabaseAsync());
+        var owner = await SignedInAsync(app, "pi_box");
+
+        // Two codes at once, for two being set up side by side.
+        var codes = new List<string>();
+        for (var i = 0; i < 2; i++)
+        {
+            codes.Add((await (await owner.PostAsJsonAsync("/api/speakers/codes", new SpeakerCodeRequest())).ReadAsync<SpeakerCodeView>()).Code);
+        }
+
+        var signedIn = new List<SpeakerSignedIn>();
+        foreach (var code in codes)
+        {
+            signedIn.Add(await (await app.CreateClient().PostAsJsonAsync("/api/auth/devices/speaker", new SpeakerSignInRequest(code))).ReadAsync<SpeakerSignedIn>());
+        }
+
+        Assert.Equal(["New speaker", "New speaker 2"], signedIn.Select(s => s.Name));
+        Assert.All(signedIn, s => Assert.Null(s.Room));
+
+        var id = (await ViewAsync(owner)).Speakers.Single(s => s.Name == "New speaker").Id;
+        (await owner.PutAsJsonAsync($"/api/speakers/{id}", new SpeakerRequest("Kitchen", "Kitchen"))).EnsureSuccessStatusCode();
+        var setup = await ReportAsync(app.DeviceClient(signedIn[0].Token), Report());
+        Assert.Equal(("Kitchen", "Kitchen"), (setup.Name, setup.Room));
+
+        await using var db = app.Services.GetRequiredService<IDbContextFactory<FamiliarDbContext>>().CreateDbContext();
+        Assert.Equal(["Kitchen speaker", "New speaker 2"], await db.AccessTokens.Where(t => t.Name.EndsWith("speaker") || t.Name.EndsWith("2")).OrderBy(t => t.Name).Select(t => t.Name).ToListAsync());
+    }
+
+    [Fact]
     public async Task It_knows_the_room_and_calls_them_the_same_as_everywhere()
     {
         await using var app = new FamiliarAppFactory(await postgres.CreateDatabaseAsync());

@@ -42,6 +42,10 @@ import app.familiar.shared.protocol.NotificationView
 import app.familiar.shared.protocol.MessageView
 import app.familiar.shared.protocol.SendMessageRequest
 import app.familiar.shared.protocol.ServerEvent
+import app.familiar.shared.protocol.SpeakerCodeRequest
+import app.familiar.shared.protocol.SpeakerCodeView
+import app.familiar.shared.protocol.SpeakerRequest
+import app.familiar.shared.protocol.SpeakersView
 import app.familiar.shared.protocol.ToolResultRequest
 import app.familiar.shared.protocol.VoicesView
 import app.familiar.shared.protocol.WebhookRequest
@@ -284,6 +288,18 @@ class FamiliarApi(
 
     /** Takes someone out of it; themselves, to leave. */
     suspend fun removeFromHousehold(accountId: String): HouseholdView = call { http.delete("api/household/members/$accountId") }
+
+    /** The speakers in the home. */
+    suspend fun speakers(): SpeakersView = call { http.get("api/speakers") }
+
+    /** Names one and says where it is; anything else left out stays as it was. */
+    suspend fun updateSpeaker(id: String, change: SpeakerRequest): SpeakersView = put("api/speakers/$id", change)
+
+    /** Has one chime, to tell which it is. */
+    suspend fun identifySpeaker(id: String) { call<Unit> { http.post("api/speakers/$id/chime") } }
+
+    /** A code to sign a new one in with. */
+    suspend fun speakerCode(): SpeakerCodeView = postFor("api/speakers/codes", SpeakerCodeRequest())
 
     suspend fun calendars(): List<CalendarView> = call { http.get("api/calendars") }
 

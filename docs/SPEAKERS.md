@@ -55,10 +55,19 @@ answers 403.
 
 ## 3. Adding one
 
-1. Settings > Speakers > **Add a speaker**: a name and a room. It shows a code, good for ten minutes and
-   for one use.
-2. On the Pi, `familiar-speaker setup` asks for Familiar's address and the code. No password is typed on,
-   or known to, the Pi.
+1. Settings > Speakers > **Add a speaker** > **Get a code**. It's good for ten minutes and for one use.
+2. On the Pi, `familiar-speaker setup` asks for two things: Familiar's address and the code. It gives the
+   code to the server, which answers with a sign-in of the Pi's own, and the code is gone. That's the kind
+   of sign-in a username and password would get it, held to less (section 2), and no password is typed on
+   the Pi.
+3. It turns up in Settings as "New speaker", to be given a name and a room.
+
+**Moving one, and telling which is which.** Settings > Speakers, on the website and in the phone app, has "Move" for
+when one's carried to another room, and "Identify", which has that one chime. The app's page does those, names
+and adding; wake words, volume and sound devices are on the website.
+
+A speaker has no screen, so `setup` is run over SSH, as installing it is. There's no list of speakers waiting to be let in: the site
+is on the internet, and a stranger's could be in it.
 
 Eight characters with no look-alikes (40 bits), stored as a hash, and tried no faster than signing in is.
 

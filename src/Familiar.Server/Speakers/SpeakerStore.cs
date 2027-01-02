@@ -95,9 +95,26 @@ public sealed partial class SpeakerStore(
         speaker.Loudspeaker = Device(request.Loudspeaker, speaker.Loudspeaker, has.Loudspeakers);
         speaker.Revision++;
         speaker.Problem = null;
+
+        // Its sign-in is in the account's list of devices, where it should go by the same name.
+        if (speaker.DeviceId is { } device && await context.AccessTokens.FirstOrDefaultAsync(t => t.Id == device, ct) is { } token)
+        {
+            token.Name = DeviceName(speaker.Name);
+        }
+
         await context.SaveChangesAsync(ct);
         Tell(speaker, SpeakerActions.Changed);
         return true;
+    }
+
+    private static string DeviceName(string speaker) => speaker.Contains("speaker", StringComparison.OrdinalIgnoreCase) ? speaker : $"{speaker} speaker";
+
+    /// <summary>What to call one until someone says: numbered, when there's more than one of them.</summary>
+    private static async Task<string> NewNameAsync(FamiliarDbContext context, Guid accountId, CancellationToken ct)
+    {
+        const string Called = "New speaker";
+        var taken = await context.Speakers.Where(s => s.AccountId == accountId && s.Name.StartsWith(Called)).Select(s => s.Name).ToListAsync(ct);
+        return Enumerable.Range(1, taken.Count + 1).Select(n => n == 1 ? Called : $"{Called} {n}").First(n => !taken.Contains(n));
     }
 
     /// <summary>Has it play a tone, to tell which one it is.</summary>
@@ -185,7 +202,7 @@ public sealed partial class SpeakerStore(
         }
 
         var (home, _, _) = await HomeAsync(context, accountId, ct);
-        return new SpeakerPlace(home, null, Name(request.Name), Room(request.Room));
+        return new SpeakerPlace(home, null, string.IsNullOrWhiteSpace(request.Name) ? null : Name(request.Name), Room(request.Room));
     }
 
     /// <summary>A code was given for it: signs the device in, as the home's account.</summary>
@@ -211,7 +228,8 @@ public sealed partial class SpeakerStore(
 
         if (speaker is null)
         {
-            speaker = new Speaker { AccountId = account.Id, Name = place.Name, Room = place.Room, WakeWords = ["hey_jarvis"], CreatedAt = now };
+            var name = place.Name ?? await NewNameAsync(context, account.Id, ct);
+            speaker = new Speaker { AccountId = account.Id, Name = name, Room = place.Room, WakeWords = ["hey_jarvis"], CreatedAt = now };
             context.Speakers.Add(speaker);
         }
 
@@ -219,7 +237,7 @@ public sealed partial class SpeakerStore(
         {
             Id = tokenId,
             AccountId = account.Id,
-            Name = $"{speaker.Name} speaker",
+            Name = DeviceName(speaker.Name),
             SecretHash = hash,
             SecurityStamp = account.SecurityStamp,
             CreatedAt = now,

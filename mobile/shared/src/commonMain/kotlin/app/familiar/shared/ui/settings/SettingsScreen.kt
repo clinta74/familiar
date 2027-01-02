@@ -19,6 +19,7 @@ enum class Route(val title: String, val about: String) {
     Memories("What it remembers", "Things it has picked up about you"),
     Calendars("Calendars", "The calendars it can see"),
     Household("Household", "The people you live with"),
+    Speakers("Speakers", "The ones in your home, and their rooms"),
     Connections("Connections", "Home Assistant, webhooks and MCP tools"),
     Account("Account", "Your details and password"),
     Devices("Devices", "The phones signed in to your account"),
@@ -36,7 +37,7 @@ fun SettingsScreen(session: FamiliarSession, open: (Route) -> Unit, onBack: () -
     ScreenFrame("Settings", onBack) {
         Scrolling {
             Card {
-                val routes = listOf(Route.Familiar, Route.Studio, Route.Memories, Route.Calendars, Route.Household, Route.Connections, Route.Account, Route.Devices)
+                val routes = listOf(Route.Familiar, Route.Studio, Route.Memories, Route.Calendars, Route.Household, Route.Speakers, Route.Connections, Route.Account, Route.Devices)
                 routes.forEachIndexed { index, route ->
                     if (index > 0) Divider()
                     ItemRow(route.title, if (route == Route.Household) householdAbout(household) else route.about, onClick = { open(route) })

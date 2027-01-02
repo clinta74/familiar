@@ -28,6 +28,7 @@ import app.familiar.shared.ui.settings.HouseholdScreen
 import app.familiar.shared.ui.settings.MemoriesScreen
 import app.familiar.shared.ui.settings.Route
 import app.familiar.shared.ui.settings.SettingsScreen
+import app.familiar.shared.ui.settings.SpeakersScreen
 import app.familiar.shared.ui.settings.StudioScreen
 import app.familiar.shared.voice.HandsFreeAudio
 import app.familiar.shared.voice.Microphone
@@ -111,6 +112,7 @@ fun FamiliarApp(
                 Route.Memories -> MemoriesScreen(session, back)
                 Route.Calendars -> CalendarsScreen(session, back)
                 Route.Household -> HouseholdScreen(session, back)
+                Route.Speakers -> SpeakersScreen(session, back)
                 Route.Connections -> ConnectionsScreen(session, { id -> openOne(Route.McpServer, id) }, back)
                 Route.McpServer -> McpServerScreen(session, here.substringAfter(':'), back)
                 Route.Account -> AccountScreen(session, back)

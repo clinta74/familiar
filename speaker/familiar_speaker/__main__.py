@@ -51,7 +51,7 @@ def setup(folder: Path) -> None:
     # It may be a new speaker to the website, so nothing it was told before counts.
     config.save_state(folder, {"revision": 0, "problem": None})
     print(f"Signed in as {settings.name}. Next: familiar-speaker test")
-    print("The rest is on the website: its room, wake words, volume, microphone and loudspeaker.")
+    print("The rest is on the website: its name and room, wake words, volume, microphone and loudspeaker.")
 
 
 def run(folder: Path) -> None:

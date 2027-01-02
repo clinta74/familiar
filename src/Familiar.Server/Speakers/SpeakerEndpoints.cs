@@ -52,8 +52,8 @@ public sealed record SpeakerRequest(
     string? Name, string? Room, IReadOnlyList<string>? WakeWords = null, int? Volume = null, bool? Sounds = null, bool? FollowUp = null,
     string? Microphone = null, string? Loudspeaker = null);
 
-/// <param name="Name">A new speaker's name.</param>
-/// <param name="Room">The room it's in.</param>
+/// <param name="Name">A new speaker's name. Left out, it's "New speaker" until someone gives it one.</param>
+/// <param name="Room">The room it's in, if that's known yet.</param>
 /// <param name="SpeakerId">In place of those: one that's here already, to sign in again.</param>
 public sealed record SpeakerCodeRequest(string? Name = null, string? Room = null, Guid? SpeakerId = null);
 
@@ -123,7 +123,7 @@ public static class SpeakerActions
 }
 
 /// <summary>Whose a speaker being added is, and where; with an id, one that's here already.</summary>
-public sealed record SpeakerPlace(Guid AccountId, Guid? SpeakerId, string Name, string? Room);
+public sealed record SpeakerPlace(Guid AccountId, Guid? SpeakerId, string? Name, string? Room);
 
 /// <summary>
 /// The codes that sign a speaker in, in place of a password typed on a Pi. Only in memory: one lasts
@@ -145,8 +145,9 @@ public sealed class SpeakerCodes(TimeProvider clock)
         var now = clock.GetUtcNow();
         foreach (var (old, entry) in _codes)
         {
-            // One at a time for each speaker being added, and none that have run out.
-            if (entry.Until <= now || entry.Place == place)
+            // One at a time for a speaker that's here already, and none that have run out. New ones can
+            // have several: two may be being set up at once.
+            if (entry.Until <= now || (place.SpeakerId is not null && entry.Place.SpeakerId == place.SpeakerId))
             {
                 _codes.TryRemove(old, out _);
             }

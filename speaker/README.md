@@ -54,13 +54,15 @@ change those two. If the name isn't found, try `pi-familiar.local`, or its addre
    ```
    Without `--prefer-binary`, a 32-bit Pi can spend hours building the newest numpy, when the one before
    it is there ready-made.
-4. On the website, in Settings > Speakers, choose "Add a speaker" and get a code. Then sign the Pi in
+4. On the website, in Settings > Speakers, under "Add a speaker", get a code. Then sign the Pi in
    with it, and check the sound:
    ```
    ~/familiar-speaker/bin/familiar-speaker setup
    ~/familiar-speaker/bin/familiar-speaker test
    ```
-   You should hear a chime, then yourself. If not, see "Choosing the microphone and speaker" below.
+   `setup` asks for Familiar's address and the code. The Pi then turns up in Settings > Speakers as "New
+   speaker": give it a name and a room there. From `test`,
+   you should hear a chime, then yourself. If not, see "Choosing the microphone and speaker" below.
 5. Try it with `~/familiar-speaker/bin/familiar-speaker run`: "Hey Jarvis", then a question.
 6. Keep it running, from now on and after a restart:
    ```

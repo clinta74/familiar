@@ -785,9 +785,9 @@ export interface SoundEvent {
 }
 
 export interface SpeakerCodeRequest {
-  /** A new speaker's name. */
+  /** A new speaker's name. Left out, it's "New speaker" until someone gives it one. */
   name?: string | null;
-  /** The room it's in. */
+  /** The room it's in, if that's known yet. */
   room?: string | null;
   /** In place of those: one that's here already, to sign in again. */
   speakerId?: string | null;

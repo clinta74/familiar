@@ -115,6 +115,32 @@ function Edit({ speaker, view, change, close }: { speaker: SpeakerView; view: Sp
   );
 }
 
+/** Just the room, as it's the one thing that changes when a speaker's carried to another. */
+function Move({ speaker, rooms, change, close }: { speaker: SpeakerView; rooms: string[]; change: Change; close: () => void }) {
+  // Empty, as a browser only offers the rooms that match what's there.
+  const [room, setRoom] = useState('');
+  const list = useId();
+
+  async function move(event: FormEvent) {
+    event.preventDefault();
+    if (await change(() => speakersApi.update(speaker.id, { name: speaker.name, room }))) close();
+  }
+
+  return (
+    <form className="stack" onSubmit={(e) => void move(e)}>
+      <label>
+        Which room is it in now?
+        <input value={room} onChange={(e) => setRoom(e.target.value)} maxLength={ROOM} list={list} required placeholder={speaker.room ?? 'Kitchen'} />
+        <datalist id={list}>{rooms.map((r) => <option key={r} value={r} />)}</datalist>
+      </label>
+      <div className="row-actions">
+        <button type="submit">Move it</button>
+        <button type="button" className="secondary" onClick={close}>Cancel</button>
+      </div>
+    </form>
+  );
+}
+
 /** What to type on the Pi, until it's been used or has run out. */
 function Code({ code, done }: { code: SpeakerCodeView; done: () => void }) {
   return (
@@ -129,7 +155,7 @@ function Code({ code, done }: { code: SpeakerCodeView; done: () => void }) {
 }
 
 function SpeakerRow({ speaker, view, change, fail }: { speaker: SpeakerView; view: SpeakersView; change: Change; fail: (message: string) => void }) {
-  const [editing, setEditing] = useState(false);
+  const [open, setOpen] = useState<'edit' | 'move' | null>(null);
   const [code, setCode] = useState<SpeakerCodeView | null>(null);
   const phrases = speaker.wakeWords.map((key) => view.wakeWords.find((w) => w.key === key)?.phrase ?? key);
 
@@ -142,11 +168,14 @@ function SpeakerRow({ speaker, view, change, fail }: { speaker: SpeakerView; vie
         <span className="muted">Listens for {phrases.map((p) => `“${p}”`).join(' or ')}</span>
         {speaker.problem && <span className="error" role="status">{speaker.problem}</span>}
       </div>
-      {editing ? <Edit speaker={speaker} view={view} change={change} close={() => setEditing(false)} /> : (
+      {open === 'edit' && <Edit speaker={speaker} view={view} change={change} close={() => setOpen(null)} />}
+      {open === 'move' && <Move speaker={speaker} rooms={view.rooms} change={change} close={() => setOpen(null)} />}
+      {!open && (
         <span className="row-actions">
-          <button type="button" className="link" onClick={() => setEditing(true)}>Change</button>
+          <button type="button" className="link" onClick={() => setOpen('edit')}>{speaker.room ? 'Change' : 'Name it and choose a room'}</button>
+          {speaker.room && <button type="button" className="link" onClick={() => setOpen('move')}>Move</button>}
           {speaker.online && speaker.reportedAt && (
-            <button type="button" className="link" onClick={() => void speakersApi.chime(speaker.id).catch((e: unknown) => fail(message(e, 'Couldn’t reach it.')))}>Play a chime</button>
+            <button type="button" className="link" onClick={() => void speakersApi.chime(speaker.id).catch((e: unknown) => fail(message(e, 'Couldn’t reach it.')))} title="It plays a chime, so you can tell which one it is">Identify</button>
           )}
           {!speaker.online && (
             <button
@@ -171,18 +200,16 @@ function SpeakerRow({ speaker, view, change, fail }: { speaker: SpeakerView; vie
   );
 }
 
-function Add({ rooms, fail }: { rooms: string[]; fail: (message: string | null) => void }) {
-  const [name, setName] = useState('');
-  const [room, setRoom] = useState('');
-  const [code, setCode] = useState<SpeakerCodeView | null>(null);
+/** A code for a new speaker. Its name and room come after, once it's signed in and in the list. */
+function Add({ speakers, fail }: { speakers: SpeakerView[]; fail: (message: string | null) => void }) {
+  const [adding, setAdding] = useState<{ code: SpeakerCodeView; before: string[] } | null>(null);
+  const added = adding && speakers.find((s) => !adding.before.includes(s.id));
 
-  async function add(event: FormEvent) {
-    event.preventDefault();
+  async function add() {
     fail(null);
     try {
-      setCode(await speakersApi.code({ name, room: room || null }));
-      setName('');
-      setRoom('');
+      const code = await speakersApi.code({});
+      setAdding({ code, before: speakers.map((s) => s.id) });
     } catch (e) {
       fail(message(e, 'Couldn’t make a code.'));
     }
@@ -191,11 +218,12 @@ function Add({ rooms, fail }: { rooms: string[]; fail: (message: string | null) 
   return (
     <div className="stack">
       <h3>Add a speaker</h3>
-      {code ? <Code code={code} done={() => setCode(null)} /> : (
-        <form className="stack" onSubmit={(e) => void add(e)}>
-          <PlaceFields name={name} room={room} rooms={rooms} onName={setName} onRoom={setRoom} />
-          <button type="submit">Get a code</button>
-        </form>
+      {added && !added.room && <p role="status">{added.name} is signed in. Say which room it’s in, above.</p>}
+      {adding && !added ? <Code code={adding.code} done={() => setAdding(null)} /> : (
+        <>
+          <p className="muted">Get a code, type it on the speaker, and it turns up here for you to name and give a room.</p>
+          <button type="button" onClick={() => void add()}>Get a code</button>
+        </>
       )}
     </div>
   );
@@ -302,7 +330,7 @@ export function SpeakerSettings() {
           {view.speakers.map((s) => <SpeakerRow key={s.id} speaker={s} view={view} change={change} fail={setError} />)}
         </ul>
       )}
-      <Add rooms={view.rooms} fail={setError} />
+      <Add speakers={view.speakers} fail={setError} />
       <WakeWords wakeWords={view.wakeWords} change={change} fail={setError} />
     </div>
   );

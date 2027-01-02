@@ -2522,7 +2522,7 @@
       "type": "object",
       "properties": {
         "name": {
-          "description": "A new speaker's name.",
+          "description": "A new speaker's name. Left out, it's \"New speaker\" until someone gives it one.",
           "type": [
             "string",
             "null"
@@ -2530,7 +2530,7 @@
           "default": null
         },
         "room": {
-          "description": "The room it's in.",
+          "description": "The room it's in, if that's known yet.",
           "type": [
             "string",
             "null"

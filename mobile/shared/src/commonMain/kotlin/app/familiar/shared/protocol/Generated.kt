@@ -928,9 +928,9 @@ data class SoundEvent(
 
 @Serializable
 data class SpeakerCodeRequest(
-    /** A new speaker's name. */
+    /** A new speaker's name. Left out, it's "New speaker" until someone gives it one. */
     val name: String? = null,
-    /** The room it's in. */
+    /** The room it's in, if that's known yet. */
     val room: String? = null,
     /** In place of those: one that's here already, to sign in again. */
     val speakerId: String? = null,
