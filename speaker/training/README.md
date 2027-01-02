@@ -60,5 +60,18 @@ docker run --rm -v wake-training:/w -v .:/opt/training -v ..:/opt/speaker wake-t
 Write it a `.json`, like those in [familiar_speaker/wake_words](../familiar_speaker/wake_words), with the phrase
 and the cutoff chosen from the table. Then upload both in Settings > Speakers, and choose it for a speaker.
 
+## Made here
+
+| | Woke for, of 27 voices | Woke by mistake, in 1.6 hours of talk |
+|---|---|---|
+| Hey Familiar, which comes with the speaker | 21 | 0 |
+| Okay Computer, in [models](models), to upload in Settings > Speakers | 22 | 3 |
+| To compare: the Okay Computer that comes with the speaker | 19 | 3 |
+| To compare: Hey Jarvis | 23 | 0 |
+
+All at a cutoff of 0.99, and with made-up voices.
+
+## How far to trust it
+
 The voices it learned from are the generator's, so the table flatters it. Try it with real people before
 trusting it.
